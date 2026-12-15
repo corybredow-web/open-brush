@@ -60,6 +60,15 @@ namespace TiltBrush.Movie
         private double m_PreviewFromSeconds;
         private int m_LastShotIndex = -1;
         private bool m_RenderStarting;
+        private bool m_Paused;
+        private double m_PausedAt;
+        private bool m_StandIn;
+        private TrTransform m_PoseBeforeStandIn;
+        private Vector3 m_StandInAnchor;
+        private Quaternion m_StandInFacing;
+        private bool m_HaveCameraWorld;
+        private Vector3 m_CameraWorldPosition;
+        private Quaternion m_CameraWorldRotation;
         private ShotLayerVisibility m_ShotLayers;
         private MovieSoundtrack m_Soundtrack;
 
@@ -85,14 +94,121 @@ namespace TiltBrush.Movie
         /// or something else is recording.
         public bool Play(double fromSeconds = 0)
         {
-            if (VideoRecorderUtils.IsCapturing || !Begin(Mode.Preview))
+            if (m_Mode != Mode.Preview && (VideoRecorderUtils.IsCapturing || !Begin(Mode.Preview)))
             {
                 return false;
             }
+            m_Paused = false;
             m_PreviewFromSeconds = System.Math.Max(0, System.Math.Min(fromSeconds, TotalSeconds));
             m_PreviewStartGameTime = Time.time;
             ApplyAt(m_PreviewFromSeconds);
             return true;
+        }
+
+        /// True while previewing but held on one moment (after Cue, Pause, or at the end).
+        public bool IsPaused => m_Mode == Mode.Preview && m_Paused;
+
+        /// Shows the movie held at `movieSeconds` (camera, sets, story time), starting a paused
+        /// preview if needed: used to look at a shot through the viewfinder or stand in it.
+        public bool Cue(double movieSeconds)
+        {
+            if (m_Mode != Mode.Preview && (VideoRecorderUtils.IsCapturing || !Begin(Mode.Preview)))
+            {
+                return false;
+            }
+            m_Paused = true;
+            m_PausedAt = System.Math.Max(0, System.Math.Min(movieSeconds, TotalSeconds));
+            m_Soundtrack.StopPreview();
+            ApplyAt(m_PausedAt);
+            ApplyStandIn();
+            return true;
+        }
+
+        public void Pause()
+        {
+            if (m_Mode == Mode.Preview && !m_Paused)
+            {
+                Cue(CurrentSeconds);
+            }
+        }
+
+        /// Plays on from where a paused preview is held (from the start once it has ended).
+        public bool Resume()
+        {
+            if (!IsPaused)
+            {
+                return Play(0);
+            }
+            return Play(m_PausedAt >= TotalSeconds - 1e-6 ? 0 : m_PausedAt);
+        }
+
+        /// Movie time at which a shot starts, or null.
+        public double? ShotStartSeconds(int shotIndex)
+        {
+            var model = MovieManager.Instance.Model;
+            var anim = Animation;
+            if (shotIndex < 0 || shotIndex >= model.Shots.Count || anim == null) return null;
+            var timeline = m_Timeline ?? new MovieTimeline(model, Mathf.Max(1, anim.FramesPerSecond));
+            return timeline.ShotStartSeconds(shotIndex);
+        }
+
+        // ------------------------------------------------------------------------------------ //
+        // Stand in the camera (360 view)
+        // ------------------------------------------------------------------------------------ //
+        // While on, the scene is placed so the movie camera is exactly at the viewer's head,
+        // facing the way they faced when it was switched on. Looking around then shows what a
+        // 360 render from that camera captures. The scene's own pose is restored afterwards.
+
+        public bool StandingInCamera => m_StandIn;
+
+        public bool SetStandInCamera(bool on)
+        {
+            if (on == m_StandIn)
+            {
+                return true;
+            }
+            if (!on)
+            {
+                m_StandIn = false;
+                App.Scene.Pose = m_PoseBeforeStandIn;
+                return true;
+            }
+            if (m_Mode == Mode.RenderVideo || m_Mode == Mode.Render360)
+            {
+                return false;
+            }
+            if (m_Mode != Mode.Preview && !Cue(0))
+            {
+                return false;
+            }
+            Transform head = App.VrSdk.GetVrCamera().transform;
+            m_PoseBeforeStandIn = App.Scene.Pose;
+            m_StandInAnchor = head.position;
+            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            m_StandInFacing = forward.sqrMagnitude > 1e-6f
+                ? Quaternion.LookRotation(forward.normalized, Vector3.up)
+                : Quaternion.identity;
+            m_StandIn = true;
+            ApplyStandIn();
+            return true;
+        }
+
+        private void ApplyStandIn()
+        {
+            if (!m_StandIn || !m_HaveCameraWorld)
+            {
+                return;
+            }
+            TrTransform scene = App.Scene.Pose;
+            // The camera in scene space, from its world pose under the current scene pose.
+            TrTransform camera = scene.inverse * TrTransform.TR(m_CameraWorldPosition, m_CameraWorldRotation);
+            Quaternion rotation = m_StandInFacing * Quaternion.Inverse(camera.rotation);
+            Vector3 translation = m_StandInAnchor - rotation * (camera.translation * scene.scale);
+            App.Scene.Pose = TrTransform.TRS(translation, rotation, scene.scale);
+            // The camera now sits at the viewer's head; keep the viewfinder in step.
+            m_CameraWorldPosition = m_StandInAnchor;
+            m_CameraWorldRotation = m_StandInFacing;
+            Rig?.SetMovieCameraPose(m_StandInAnchor, m_StandInFacing);
         }
 
         /// Renders the movie to a flat video file, offline (frame-exact, slower than real
@@ -191,7 +307,12 @@ namespace TiltBrush.Movie
             }
             m_Timeline = new MovieTimeline(model, Mathf.Max(1, anim.FramesPerSecond));
             m_LastShotIndex = -1;
+            if (m_Paused)
+            {
+                m_PausedAt = System.Math.Min(m_PausedAt, TotalSeconds);
+            }
             ApplyAt(System.Math.Min(CurrentSeconds, TotalSeconds));
+            ApplyStandIn();
         }
 
         /// Cut Here: while previewing, the current shot ends at this moment, so the next shot
@@ -261,7 +382,13 @@ namespace TiltBrush.Movie
 
         private void End()
         {
+            if (m_StandIn)
+            {
+                SetStandInCamera(false);
+            }
             m_Mode = Mode.Idle;
+            m_Paused = false;
+            m_HaveCameraWorld = false;
             m_RenderStarting = false;
             m_Soundtrack?.StopPreview();
             foreach (var kv in m_OriginalVisibility)
@@ -291,14 +418,21 @@ namespace TiltBrush.Movie
             {
                 case Mode.Preview:
                 {
+                    if (m_Paused)
+                    {
+                        ApplyAt(m_PausedAt);
+                        ApplyStandIn();
+                        break;
+                    }
                     double t = m_PreviewFromSeconds + (Time.time - m_PreviewStartGameTime);
                     if (t >= TotalSeconds)
                     {
-                        ApplyAt(TotalSeconds);
-                        End();
+                        // Hold the last frame; Stop leaves the movie.
+                        Cue(TotalSeconds);
                         return;
                     }
                     ApplyAt(t);
+                    ApplyStandIn();
                     m_Soundtrack.SyncPreview(t);
                     break;
                 }
@@ -370,6 +504,9 @@ namespace TiltBrush.Movie
                 {
                     GetCameraPose(moment, out Vector3 position, out Quaternion rotation, out float? fov);
                     ApplyFollow(moment.Shot, ref position, ref rotation);
+                    m_HaveCameraWorld = true;
+                    m_CameraWorldPosition = position;
+                    m_CameraWorldRotation = rotation;
                     rig.SetMovieCameraPose(position, rotation);
                     if (fov.HasValue)
                     {

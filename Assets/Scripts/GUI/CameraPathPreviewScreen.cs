@@ -30,6 +30,7 @@ namespace TiltBrush
         private ScreenshotManager m_SsMgr;
         private bool m_PreviewOn;
         private bool m_ScrubBarHasFocus;
+        private bool m_ShownMovieControl;
 
         protected override void Awake()
         {
@@ -62,8 +63,10 @@ namespace TiltBrush
 
         void UpdateScreenVisuals()
         {
+            // Also on while a movie drives the capture camera: it shows the movie's shot.
             bool previewShouldBeOn = m_SsMgr.LeftEyeMaterialRenderTextureExists &&
-                WidgetManager.m_Instance.CanRecordCurrentCameraPath();
+                (WidgetManager.m_Instance.CanRecordCurrentCameraPath() ||
+                 SketchControlsScript.m_Instance.CameraPathCaptureRig.MovieControl);
             if (previewShouldBeOn != m_PreviewOn)
             {
                 m_PreviewOn = previewShouldBeOn;
@@ -80,6 +83,11 @@ namespace TiltBrush
 
         private void Update()
         {
+            if (m_ShownMovieControl != SketchControlsScript.m_Instance.CameraPathCaptureRig.MovieControl)
+            {
+                m_ShownMovieControl = !m_ShownMovieControl;
+                UpdateScreenVisuals();
+            }
             float? completion =
                 SketchControlsScript.m_Instance.CameraPathCaptureRig.GetCompletionOfCameraAlongPath();
             m_ScrubBar.gameObject.SetActive(m_PreviewOn);
