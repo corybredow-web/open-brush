@@ -165,6 +165,85 @@ namespace TiltBrush
             });
         }
 
+        // ---- Reusing sets in other videos ----
+        // Strokes only, for now: images, models, videos and animation in a set are not carried.
+
+        [ApiEndpoint("movie.set.select",
+            "Selects the strokes of a set (on the current animation frame)", "1")]
+        public static string MovieSetSelect(int setId)
+        {
+            return MovieCommand(() =>
+            {
+                var strokes = RequireSet(setId).Layers
+                    .Select(MovieManager.Instance.CanvasForLayerKey)
+                    .Where(canvas => canvas != null)
+                    .SelectMany(canvas => SketchMemoryScript.m_Instance.GetAllActiveStrokes(canvas))
+                    .ToList();
+                if (strokes.Count == 0)
+                {
+                    return "error: this set has no strokes on the current frame";
+                }
+                SelectionManager.m_Instance.ClearActiveSelection();
+                SelectionManager.m_Instance.SelectStrokes(strokes);
+                return strokes.Count.ToString();
+            });
+        }
+
+        [ApiEndpoint("movie.set.save",
+            "Saves a set's strokes to your Saved Strokes library for use in other videos (leaves them selected)",
+            "1")]
+        public static string MovieSetSave(int setId)
+        {
+            return MovieCommand(() =>
+            {
+                string selected = MovieSetSelect(setId);
+                if (selected.StartsWith("error"))
+                {
+                    return selected;
+                }
+                SketchControlsScript.m_Instance.IssueGlobalCommand(
+                    SketchControlsScript.GlobalCommands.SaveSelected, 1);
+                return "saving";
+            });
+        }
+
+        [ApiEndpoint("movie.set.import",
+            "Brings a saved set or sketch (from Saved Strokes, else Sketches) into a new layer and makes it a set. Returns the set id",
+            "House.tilt,House")]
+        public static string MovieSetImport(string filename, string setName)
+        {
+            return MovieCommand(() =>
+            {
+                if (!filename.EndsWith(SaveLoadScript.TILT_SUFFIX))
+                {
+                    filename += SaveLoadScript.TILT_SUFFIX;
+                }
+                string path = GetSafePathInDirectory(App.SavedStrokesPath(), filename, "set filename");
+                if (!System.IO.File.Exists(path))
+                {
+                    path = GetSafePathInDirectory(App.UserSketchPath(), filename, "set filename");
+                }
+                if (!System.IO.File.Exists(path))
+                {
+                    return $"error: no saved set or sketch called {filename}";
+                }
+                var before = new System.Collections.Generic.HashSet<CanvasScript>(App.Scene.LayerCanvases);
+                // Same as merge.named: the strokes go into one new layer.
+                SketchControlsScript.m_Instance.IssueGlobalCommand(
+                    SketchControlsScript.GlobalCommands.LoadNamedFile,
+                    (int)SketchControlsScript.LoadSpeed.Quick, 1, path);
+                CanvasScript layer = App.Scene.LayerCanvases.FirstOrDefault(c => !before.Contains(c));
+                int? key = layer != null ? MovieManager.Instance.LayerKeyForCanvas(layer) : null;
+                if (!key.HasValue)
+                {
+                    return "error: the import did not create a layer";
+                }
+                var set = MovieModel.AddSet(string.IsNullOrEmpty(setName) ? layer.name : setName);
+                set.Layers.Add(key.Value);
+                return MovieEdited(set.Id.ToString());
+            });
+        }
+
         // ---- Shots ----
 
         [ApiEndpoint("movie.shot.add",
