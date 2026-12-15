@@ -219,6 +219,9 @@ namespace TiltBrush
 
         public void ResetLayers(bool notify = false)
         {
+            // Sets and shots refer to layers, so they go with them. First, so a playing movie
+            // restores layer visibility while the layers still exist.
+            global::TiltBrush.Movie.MovieManager.Instance.Reset();
 
             if (m_LayerCanvases != null)
             {
@@ -231,8 +234,6 @@ namespace TiltBrush
             m_DeletedLayers = new HashSet<int>();
             m_CurrentMainCanvas = MainCanvas;
             m_ActiveCanvas = MainCanvas;
-            // Sets and shots refer to layers, so they go with them.
-            global::TiltBrush.Movie.MovieManager.Instance.Reset();
             if (notify) NotifyLayerCanvasesUpdate();
         }
 

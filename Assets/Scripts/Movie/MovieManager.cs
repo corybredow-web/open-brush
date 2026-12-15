@@ -52,6 +52,10 @@ namespace TiltBrush.Movie
         /// Called when the scene is cleared (new sketch, or before a full load).
         public void Reset()
         {
+            if (MovieDirector.IsActive)
+            {
+                MovieDirector.Instance.Stop();
+            }
             Model = new MovieModel();
             m_CameraPaths.Clear();
             m_NextCameraPathKey = 1;
