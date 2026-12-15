@@ -207,6 +207,7 @@ namespace TiltBrush
                 metadata.Mirror = PointerManager.m_Instance.SymmetryWidgetToMirror();
                 metadata.GuideIndex = MetadataUtils.GetGuideIndex(m_GroupIdMapping, m_WidgetLinks);
                 metadata.CameraPaths = MetadataUtils.GetCameraPaths(m_WidgetLinks);
+                metadata.Movie = global::TiltBrush.Movie.MovieManager.Instance.SerializeForSave();
                 metadata.WidgetLinks = m_WidgetLinks.Table;
             }
 

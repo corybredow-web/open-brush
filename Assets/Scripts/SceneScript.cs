@@ -231,6 +231,8 @@ namespace TiltBrush
             m_DeletedLayers = new HashSet<int>();
             m_CurrentMainCanvas = MainCanvas;
             m_ActiveCanvas = MainCanvas;
+            // Sets and shots refer to layers, so they go with them.
+            global::TiltBrush.Movie.MovieManager.Instance.Reset();
             if (notify) NotifyLayerCanvasesUpdate();
         }
 

@@ -1018,6 +1018,10 @@ namespace TiltBrush
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public CameraPathMetadata[] AnimationPaths { get; set; }
 
+        // Movie making: sets (groups of layers) and a shot list with cuts.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public global::TiltBrush.Movie.MovieModel Movie { get; set; }
+
         // Added for 24.0b Open-source edition
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public string ApplicationName { get; set; }

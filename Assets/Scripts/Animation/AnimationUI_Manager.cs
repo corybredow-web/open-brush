@@ -35,6 +35,8 @@ namespace TiltBrush.FrameAnimation
     public class AnimationUI_Manager : MonoBehaviour
     {
         int m_Fps = 8;
+        /// Animation playback rate, in timeline frames per second.
+        public int FramesPerSecond => m_Fps;
         float m_FrameOn;
         long m_Start;
         long m_Current;

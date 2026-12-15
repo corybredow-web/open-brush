@@ -894,6 +894,11 @@ namespace TiltBrush
                     {
                         WidgetManager.m_Instance.SetCameraPathDataFromTilt(jsonData.AnimationPaths);
                     }
+                    if (!bAdditive)
+                    {
+                        // After layers and camera paths exist, so saved positions can be resolved.
+                        global::TiltBrush.Movie.MovieManager.Instance.LoadFromSave(jsonData.Movie);
+                    }
                     if (fileInfo is GoogleDriveSketchSet.GoogleDriveFileInfo gdInfo)
                     {
                         gdInfo.SourceId = jsonData.SourceId;

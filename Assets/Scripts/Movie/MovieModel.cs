@@ -1,0 +1,184 @@
+// Copyright 2026 The Open Brush Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace TiltBrush.Movie
+{
+    // The movie (cut scene) model: sets and a shot list. Kept free of UnityEngine so it can
+    // be unit tested and saved as plain JSON in the sketch.
+    //
+    // Layers and cameras are referred to by integer keys. While the app runs these are
+    // stable runtime ids (animation track ids, camera path registry ids); in a saved sketch
+    // they are positions in the saved Layers / CameraPaths arrays. Remap() converts between
+    // the two, so deleting or reordering layers can never point a set at the wrong layer.
+
+    /// What happens to story (animation) time when a shot starts.
+    public enum CutTimeMode
+    {
+        /// Story time carries on from the end of the previous shot. Use for a new camera
+        /// angle on the same moment (dialogue back and forth) or a cut to another place at
+        /// the same moment.
+        Continue = 0,
+        /// Story time jumps to a chosen animation frame.
+        JumpToFrame = 1,
+        /// Story time picks up where it was when these sets were last on screen. Use when
+        /// returning to a scene: the house carries on from where we left it.
+        ResumeSets = 2,
+    }
+
+    public enum ShotCameraKind
+    {
+        /// The camera stays at a fixed pose for the whole shot.
+        Fixed = 0,
+        /// The camera travels along a camera path, fitted to the shot length (speed knots
+        /// shape the fast and slow parts).
+        Path = 1,
+    }
+
+    /// A camera pose in canvas space: position, rotation (quaternion) and uniform scale.
+    [Serializable]
+    public class ShotPose
+    {
+        public float PX, PY, PZ;
+        public float RX, RY, RZ, RW = 1;
+
+        public ShotPose Clone() => (ShotPose)MemberwiseClone();
+    }
+
+    /// A named group of layers that can be shown or hidden together, such as "House".
+    [Serializable]
+    public class MovieSet
+    {
+        public int Id;
+        public string Name;
+        public List<int> Layers = new List<int>();
+
+        public MovieSet Clone() =>
+            new MovieSet { Id = Id, Name = Name, Layers = new List<int>(Layers) };
+    }
+
+    [Serializable]
+    public class MovieShot
+    {
+        public int Id;
+        public string Name;
+        public double DurationSeconds = 4;
+
+        public ShotCameraKind Camera = ShotCameraKind.Fixed;
+        public ShotPose FixedPose = new ShotPose();
+        /// Camera path key, for ShotCameraKind.Path.
+        public int CameraPath = -1;
+
+        /// Sets on screen during this shot. Layers of other sets are hidden; layers that
+        /// belong to no set are left alone.
+        public List<int> Sets = new List<int>();
+
+        public CutTimeMode TimeMode = CutTimeMode.Continue;
+        /// Animation frame to start on, for CutTimeMode.JumpToFrame.
+        public int JumpToFrame;
+
+        /// Per-shot layer overrides, for picking a take: hide the cat's first take and show
+        /// its second, say. Applied after the sets.
+        public List<int> HideLayers = new List<int>();
+        public List<int> ShowLayers = new List<int>();
+
+        public MovieShot Clone()
+        {
+            var c = (MovieShot)MemberwiseClone();
+            c.FixedPose = FixedPose?.Clone();
+            c.Sets = new List<int>(Sets);
+            c.HideLayers = new List<int>(HideLayers);
+            c.ShowLayers = new List<int>(ShowLayers);
+            return c;
+        }
+    }
+
+    [Serializable]
+    public class MovieModel
+    {
+        public const int CurrentVersion = 1;
+
+        public int Version = CurrentVersion;
+        public List<MovieSet> Sets = new List<MovieSet>();
+        public List<MovieShot> Shots = new List<MovieShot>();
+
+        public bool IsEmpty => Sets.Count == 0 && Shots.Count == 0;
+
+        public MovieSet FindSet(int id) => Sets.FirstOrDefault(s => s.Id == id);
+        public MovieShot FindShot(int id) => Shots.FirstOrDefault(s => s.Id == id);
+
+        public int NextSetId() => Sets.Count == 0 ? 1 : Sets.Max(s => s.Id) + 1;
+        public int NextShotId() => Shots.Count == 0 ? 1 : Shots.Max(s => s.Id) + 1;
+
+        public double TotalSeconds => Shots.Sum(s => Math.Max(0, s.DurationSeconds));
+
+        /// A copy with every layer and camera path key passed through the maps. Keys that
+        /// map to null (a deleted layer, say) are dropped; a shot whose camera path is gone
+        /// falls back to a fixed camera. Sets missing from the model are removed from shots.
+        public MovieModel Remap(Func<int, int?> layerMap, Func<int, int?> cameraPathMap)
+        {
+            var result = new MovieModel { Version = CurrentVersion };
+            foreach (var set in Sets)
+            {
+                var s = set.Clone();
+                s.Layers = MapAll(set.Layers, layerMap);
+                result.Sets.Add(s);
+            }
+            var setIds = new HashSet<int>(result.Sets.Select(s => s.Id));
+            foreach (var shot in Shots)
+            {
+                var s = shot.Clone();
+                s.Sets = shot.Sets.Where(setIds.Contains).Distinct().ToList();
+                s.HideLayers = MapAll(shot.HideLayers, layerMap);
+                s.ShowLayers = MapAll(shot.ShowLayers, layerMap);
+                if (s.Camera == ShotCameraKind.Path)
+                {
+                    int? mapped = shot.CameraPath >= 0 ? cameraPathMap(shot.CameraPath) : null;
+                    if (mapped.HasValue)
+                    {
+                        s.CameraPath = mapped.Value;
+                    }
+                    else
+                    {
+                        s.Camera = ShotCameraKind.Fixed;
+                        s.CameraPath = -1;
+                    }
+                }
+                if (s.FixedPose == null)
+                {
+                    s.FixedPose = new ShotPose();
+                }
+                result.Shots.Add(s);
+            }
+            return result;
+        }
+
+        private static List<int> MapAll(IEnumerable<int> keys, Func<int, int?> map)
+        {
+            var result = new List<int>();
+            foreach (int k in keys ?? Enumerable.Empty<int>())
+            {
+                int? m = map(k);
+                if (m.HasValue && !result.Contains(m.Value))
+                {
+                    result.Add(m.Value);
+                }
+            }
+            return result;
+        }
+    }
+}
