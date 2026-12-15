@@ -209,13 +209,32 @@ namespace TiltBrush
 
                         System.Diagnostics.Process proc = new System.Diagnostics.Process();
                         proc.StartInfo.FileName = Path.GetFullPath(TiltBrush.FfmpegPipe.GetFfmpegExe());
-                        proc.StartInfo.Arguments = System.String.Format(
+                        string encodeArgs = System.String.Format(
                             @"-y -framerate {0} -f image2 -i ""{1}_%06d.png"" " +
                             @"-c:v " + FfmpegPipe.GetVideoEncoder(
                                 offline: true, m_odsCamera.imageWidth, m_odsCamera.imageWidth) + @" -r {0} -pix_fmt yuv420p ""{2}""",
                             m_fps,
                             m_imagesPath,
                             m_videoPath);
+                        string soundtrack = m_RenderingMovie ? Movie.MovieSoundtrack.SoundtrackPath() : null;
+                        if (soundtrack != null)
+                        {
+                            // Movie render: add the soundtrack, cut to the movie's length.
+                            var model = Movie.MovieManager.Instance.Model;
+                            encodeArgs = System.String.Format(
+                                @"-y -framerate {0} -f image2 -i ""{1}_%06d.png"" {3} " +
+                                @"-c:v " + FfmpegPipe.GetVideoEncoder(
+                                    offline: true, m_odsCamera.imageWidth, m_odsCamera.imageWidth) +
+                                @" -r {0} -pix_fmt yuv420p {4} ""{2}""",
+                                m_fps,
+                                m_imagesPath,
+                                m_videoPath,
+                                Movie.SoundtrackTiming.AudioInputArgs(soundtrack, model.SoundtrackStartSeconds),
+                                Movie.SoundtrackTiming.AudioOutputArgs(
+                                    m_odsCamera.FrameCount / (double)m_fps, copyVideo: false,
+                                    model.SoundtrackStartSeconds));
+                        }
+                        proc.StartInfo.Arguments = encodeArgs;
                         Debug.LogFormat("{0} {1}", proc.StartInfo.FileName, proc.StartInfo.Arguments);
                         proc.StartInfo.CreateNoWindow = false;
                         proc.StartInfo.ErrorDialog = true;

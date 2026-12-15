@@ -123,6 +123,14 @@ namespace TiltBrush.Movie
         public LayerAppearance Clone() => (LayerAppearance)MemberwiseClone();
     }
 
+    /// A named moment in movie time, such as a beat or a word in the soundtrack.
+    [Serializable]
+    public class MovieMarker
+    {
+        public string Name;
+        public double Seconds;
+    }
+
     [Serializable]
     public class MovieModel
     {
@@ -133,7 +141,27 @@ namespace TiltBrush.Movie
         public List<MovieShot> Shots = new List<MovieShot>();
         public List<LayerAppearance> Appearances = new List<LayerAppearance>();
 
-        public bool IsEmpty => Sets.Count == 0 && Shots.Count == 0 && Appearances.Count == 0;
+        /// Audio file (in the Sound Clips library) that plays under the whole movie, or null.
+        public string Soundtrack;
+        /// Movie time at which the soundtrack starts; negative skips into the audio.
+        public double SoundtrackStartSeconds;
+        public List<MovieMarker> Markers = new List<MovieMarker>();
+
+        /// Adds a marker, replacing one with the same name. Returns it.
+        public MovieMarker SetMarker(string name, double seconds)
+        {
+            name = string.IsNullOrWhiteSpace(name) ? $"Marker {Markers.Count + 1}" : name.Trim();
+            Markers.RemoveAll(mk => string.Equals(mk.Name, name, StringComparison.OrdinalIgnoreCase));
+            var marker = new MovieMarker { Name = name, Seconds = seconds };
+            Markers.Add(marker);
+            Markers.Sort((a, b) => a.Seconds.CompareTo(b.Seconds));
+            return marker;
+        }
+
+        public MovieMarker FindMarker(string name) => Markers.FirstOrDefault(
+            mk => string.Equals(mk.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+        public bool IsEmpty => Sets.Count == 0 && Shots.Count == 0 && Appearances.Count == 0 &&
+            string.IsNullOrEmpty(Soundtrack) && Markers.Count == 0;
 
         /// Shows or hides a layer from `seconds` on, replacing a key at the same time.
         public void SetAppearance(int layer, double seconds, bool visible)
@@ -236,7 +264,14 @@ namespace TiltBrush.Movie
         /// falls back to a fixed camera. Sets missing from the model are removed from shots.
         public MovieModel Remap(Func<int, int?> layerMap, Func<int, int?> cameraPathMap)
         {
-            var result = new MovieModel { Version = CurrentVersion };
+            var result = new MovieModel
+            {
+                Version = CurrentVersion,
+                Soundtrack = Soundtrack,
+                SoundtrackStartSeconds = SoundtrackStartSeconds,
+                Markers = (Markers ?? new List<MovieMarker>())
+                    .Select(mk => new MovieMarker { Name = mk.Name, Seconds = mk.Seconds }).ToList(),
+            };
             foreach (var set in Sets)
             {
                 var s = set.Clone();

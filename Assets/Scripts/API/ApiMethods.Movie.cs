@@ -95,6 +95,9 @@ namespace TiltBrush
                     Sets = sets,
                     Shots = shots,
                     HideShowKeys = appearances,
+                    MovieModel.Soundtrack,
+                    MovieModel.SoundtrackStartSeconds,
+                    MovieModel.Markers,
                 });
             });
         }
@@ -247,6 +250,82 @@ namespace TiltBrush
                 set.Layers.Add(key.Value);
                 return MovieEdited(set.Id.ToString());
             });
+        }
+
+        // ---- Soundtrack and markers ----
+
+        [ApiEndpoint("movie.soundtrack",
+            "Sets the soundtrack: an audio file (wav, mp3, ogg, aiff) in Media Library/Sound Clips. 'none' removes it",
+            "announcer.wav")]
+        public static string MovieSoundtrack(string filename)
+        {
+            return MovieCommand(() =>
+            {
+                if (string.Equals(filename?.Trim(), "none", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    MovieModel.Soundtrack = null;
+                    return MovieEdited("ok");
+                }
+                string path = GetSafePathInDirectory(App.SoundClipLibraryPath(), filename.Trim(), "soundtrack");
+                if (!System.IO.File.Exists(path))
+                {
+                    return $"error: no file called {filename} in {App.SoundClipLibraryPath()}";
+                }
+                MovieModel.Soundtrack = System.IO.Path.GetFileName(path);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.soundtrack.start",
+            "When the soundtrack starts, in movie seconds (negative skips into the audio)", "0.5")]
+        public static string MovieSoundtrackStart(float seconds)
+        {
+            MovieModel.SoundtrackStartSeconds = seconds;
+            return MovieEdited("ok");
+        }
+
+        /// While previewing, the movie's time (mark it as you hear it); otherwise the playhead.
+        private static double MarkSeconds =>
+            MovieDirector.IsActive && MovieDirector.Instance.CurrentMode == MovieDirector.Mode.Preview
+                ? MovieDirector.Instance.CurrentSeconds
+                : PlayheadSeconds;
+
+        [ApiEndpoint("movie.mark",
+            "Marks this moment with a name (while previewing: as you hear it). Returns the time",
+            "OH NO")]
+        public static string MovieMark(string name)
+        {
+            var marker = MovieModel.SetMarker(name, MarkSeconds);
+            MovieManager.Instance.MarkEdited();
+            return $"{marker.Name}: {marker.Seconds:0.###}";
+        }
+
+        [ApiEndpoint("movie.mark.at", "Places a named marker at a time in seconds", "swing,2.0")]
+        public static string MovieMarkAt(string name, float seconds)
+        {
+            MovieModel.SetMarker(name, seconds);
+            return MovieEdited("ok");
+        }
+
+        [ApiEndpoint("movie.marker.delete", "Deletes a marker", "swing")]
+        public static string MovieMarkerDelete(string name)
+        {
+            return MovieEdited(MovieModel.Markers.RemoveAll(mk =>
+                string.Equals(mk.Name, name?.Trim(), System.StringComparison.OrdinalIgnoreCase)) > 0
+                ? "ok" : $"error: no marker called {name}");
+        }
+
+        [ApiEndpoint("movie.markers", "Lists the markers as JSON")]
+        public static string MovieMarkers()
+        {
+            return JsonConvert.SerializeObject(MovieModel.Markers);
+        }
+
+        [ApiEndpoint("movie.seek.marker", "Moves the playhead to a marker", "OH NO")]
+        public static string MovieSeekMarker(string name)
+        {
+            var marker = MovieModel.FindMarker(name);
+            return marker == null ? $"error: no marker called {name}" : MovieSeek((float)marker.Seconds);
         }
 
         // ---- Timing objects: timed anchors, start/stop, holds, hide/show ----

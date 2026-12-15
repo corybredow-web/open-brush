@@ -61,6 +61,12 @@ namespace TiltBrush.Movie
         private int m_LastShotIndex = -1;
         private bool m_RenderStarting;
         private ShotLayerVisibility m_ShotLayers;
+        private MovieSoundtrack m_Soundtrack;
+
+        void Awake()
+        {
+            m_Soundtrack = gameObject.AddComponent<MovieSoundtrack>();
+        }
         private readonly Dictionary<int, bool> m_OriginalVisibility = new Dictionary<int, bool>();
 
         public Mode CurrentMode => m_Mode;
@@ -130,9 +136,17 @@ namespace TiltBrush.Movie
         private void FinishRender()
         {
             string path = VideoRecorderUtils.ActiveCaptureFilePath;
+            VideoRecorder recorder = VideoRecorderUtils.ActiveVideoRecording;
+            bool frameSequence = VideoRecorderUtils.IsUsingStillFrameFallback;
+            double totalSeconds = TotalSeconds;
             VideoRecorderUtils.StopVideoCapture(saveCapture: true);
             OutputWindowScript.ReportFileSaved("Movie rendered!", path,
                 OutputWindowScript.InfoCardSpawnPos.Brush);
+            if (!frameSequence && MovieSoundtrack.SoundtrackPath() != null)
+            {
+                // Runs after this director goes idle: it waits for the file to be written.
+                StartCoroutine(m_Soundtrack.AddToRenderedVideo(recorder, path, totalSeconds));
+            }
         }
 
         /// For the 360 renderer (OdsDriver), which steps frames itself. Returns false if the
@@ -210,6 +224,7 @@ namespace TiltBrush.Movie
         {
             m_Mode = Mode.Idle;
             m_RenderStarting = false;
+            m_Soundtrack?.StopPreview();
             foreach (var kv in m_OriginalVisibility)
             {
                 SetLayerVisible(kv.Key, kv.Value);
@@ -244,6 +259,7 @@ namespace TiltBrush.Movie
                         return;
                     }
                     ApplyAt(t);
+                    m_Soundtrack.SyncPreview(t);
                     break;
                 }
                 case Mode.RenderVideo:
