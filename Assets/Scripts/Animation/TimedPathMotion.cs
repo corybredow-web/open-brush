@@ -38,6 +38,21 @@ namespace TiltBrush.FrameAnimation
         public PathTimeKey(double pathT, double time) : this(pathT, time, time) { }
     }
 
+    /// What clicking an anchor with the Time Anchor tool does, given the playhead time `now`:
+    /// an untimed anchor (or one timed later than now) is reached now; clicking an anchor
+    /// again later makes the object hold there until now.
+    public static class AnchorTimeRule
+    {
+        public static (double arrive, double? leave) Click(double? arrive, double? leave, double now)
+        {
+            if (!arrive.HasValue || now <= arrive.Value + 1e-6)
+            {
+                return (now, null);
+            }
+            return (arrive.Value, now);
+        }
+    }
+
     /// Where an object is along its path at any story time, from timed anchors.
     ///
     /// Each timed anchor pins when the object is there. Between two timed anchors the object

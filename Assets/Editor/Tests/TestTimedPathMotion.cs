@@ -165,5 +165,22 @@ namespace TiltBrush.Tests
                 Assert.AreEqual(a.PathTAt(f / 30.0), b.PathTAt(f / 30.0), 0.0);
             }
         }
+
+        [Test]
+        public void TimeAnchorClicksSetArrivalThenHold()
+        {
+            var first = AnchorTimeRule.Click(null, null, 1.0);          // reach the glove at 1.0
+            Assert.AreEqual(1.0, first.arrive, 0);
+            Assert.IsNull(first.leave);
+            var hold = AnchorTimeRule.Click(first.arrive, first.leave, 2.5); // click again later
+            Assert.AreEqual(1.0, hold.arrive, 0);
+            Assert.AreEqual(2.5, hold.leave.Value, 0);
+            var moved = AnchorTimeRule.Click(1.0, 2.5, 0.5);             // earlier: re-time it
+            Assert.AreEqual(0.5, moved.arrive, 0);
+            Assert.IsNull(moved.leave);
+            var same = AnchorTimeRule.Click(1.0, null, 1.0);             // same moment again
+            Assert.AreEqual(1.0, same.arrive, 0);
+            Assert.IsNull(same.leave);
+        }
     }
 }

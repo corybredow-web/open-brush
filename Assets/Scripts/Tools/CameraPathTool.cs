@@ -33,6 +33,7 @@ namespace TiltBrush
             AddAnimationRotationKnot,
             // Appended: prefab buttons store these values, so never insert above.
             DrawAnimationPath,
+            TimeAnchor,
         }
 
         // Both draw modes share the freehand drawing input; they differ in what is created.
@@ -181,7 +182,7 @@ namespace TiltBrush
                 // We clicked, but the path we clicked on isn't the active path.  In that case,
                 // switch it to the active path and eat up this input.
                 // Don't do this for removing knots.  That input should be explicit.
-                if (m_Mode != Mode.RemoveKnot && m_LastValidPath != null)
+                if (m_Mode != Mode.RemoveKnot && m_Mode != Mode.TimeAnchor && m_LastValidPath != null)
                 {
                     GrabWidgetData data = WidgetManager.m_Instance.GetCurrentCameraPath();
                     bool lastValidIsCurrent = (data == null) ? false : data.m_WidgetScript == m_LastValidPath;
@@ -300,6 +301,9 @@ namespace TiltBrush
                         break;
                     case Mode.RemoveKnot:
                         CheckToRemoveKnot(toolAttachXf.position);
+                        break;
+                    case Mode.TimeAnchor:
+                        TimeAnchorAt(toolAttachXf.position);
                         break;
                 }
 
@@ -551,7 +555,7 @@ namespace TiltBrush
 
                 GrabWidgetData currentData = WidgetManager.m_Instance.GetCurrentCameraPath();
                 var datas = m_Mode == Mode.AddAnimationPositionKnot ||
-                    m_Mode == Mode.AddAnimationRotationKnot
+                    m_Mode == Mode.AddAnimationRotationKnot || m_Mode == Mode.TimeAnchor
                     ? WidgetManager.m_Instance.AnimationPathWidgets
                     // Speed knots work on object animation paths too.
                     : m_Mode == Mode.RemoveKnot || m_Mode == Mode.AddSpeedKnot
@@ -657,6 +661,42 @@ namespace TiltBrush
             }
         }
 
+        /// Time Anchor: the anchor under the tool is reached at the playhead's time; clicking it
+        /// again later makes the object hold there until then (AnchorTimeRule).
+        void TimeAnchorAt(Vector3 pos)
+        {
+            var anim = App.Scene.animationUI_manager;
+            if (anim == null)
+            {
+                return;
+            }
+            foreach (TypedWidgetData<CameraPathWidget> data in WidgetManager.m_Instance.AnimationPathWidgets)
+            {
+                if (!data.WidgetScript.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+                CameraPath path = data.WidgetScript.Path;
+                CameraPathPositionKnot knot = path.GetKnotAtPosition(pos) as CameraPathPositionKnot;
+                if (knot == null)
+                {
+                    continue;
+                }
+                var (arrive, leave) = FrameAnimation.AnchorTimeRule.Click(
+                    knot.ArriveSeconds, knot.LeaveSeconds, anim.StorySeconds);
+                knot.ArriveSeconds = arrive;
+                knot.LeaveSeconds = leave;
+                Movie.MovieManager.Instance.MarkEdited();
+                int index = path.PositionKnots.IndexOf(knot);
+                OutputWindowScript.m_Instance?.CreateInfoCardAtController(
+                    InputManager.ControllerName.Brush,
+                    leave.HasValue
+                        ? $"Anchor {index}: holds {arrive:0.00}s to {leave.Value:0.00}s"
+                        : $"Anchor {index}: arrives at {arrive:0.00}s");
+                return;
+            }
+        }
+
         void CheckToRemoveKnot(Vector3 pos)
         {
             var currentPath = WidgetManager.m_Instance.GetCurrentCameraPath();
@@ -726,6 +766,7 @@ namespace TiltBrush
                     break;
                 case Mode.DrawPath:
                 case Mode.DrawAnimationPath:
+                case Mode.TimeAnchor:
                     m_PositionKnot.SetActive(true);
                     break;
             }
