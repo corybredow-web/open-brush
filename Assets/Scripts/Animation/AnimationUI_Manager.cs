@@ -4019,7 +4019,10 @@ namespace TiltBrush.FrameAnimation
                 }
                 if (animatedPath != null)
                 {
-                    float canvasTime = GetSmoothAnimationTime(Timeline[t]) * (Timeline[t].Frames[frameInt].AnimatedPath.Path.NumPositionKnots - 1);
+                    // Honours speed knots on the path (fitted to the clip), like camera paths.
+                    float canvasTime = AnimationPathTiming.GetPathT(
+                        Timeline[t].Frames[frameInt].AnimatedPath.Path,
+                        GetSmoothAnimationTime(Timeline[t]));
                     PathT pathTime = new TiltBrush.PathT(canvasTime);
                     PathT pathStart = new TiltBrush.PathT(0);
                     TrTransform pathPosition = TrTransform.FromTransform(Timeline[t].Frames[frameInt].AnimatedPath.gameObject.transform);

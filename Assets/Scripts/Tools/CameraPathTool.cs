@@ -528,7 +528,8 @@ namespace TiltBrush
                 var datas = m_Mode == Mode.AddAnimationPositionKnot ||
                     m_Mode == Mode.AddAnimationRotationKnot
                     ? WidgetManager.m_Instance.AnimationPathWidgets
-                    : m_Mode == Mode.RemoveKnot
+                    // Speed knots work on object animation paths too.
+                    : m_Mode == Mode.RemoveKnot || m_Mode == Mode.AddSpeedKnot
                         ? WidgetManager.m_Instance.AllPathWidgets
                         : WidgetManager.m_Instance.CameraPathWidgets;
                 foreach (TypedWidgetData<CameraPathWidget> data in datas)
