@@ -219,109 +219,14 @@ jobs:
       fail-fast: false
       matrix:
         flavors: ${{ fromJson(needs.configuration.outputs.flavors) }}
-        name: [Windows OpenXR, Linux, MacOS, Android OpenXR, Android AndroidXR, Android Viewer OpenXR, Android Viewer AndroidXR, Android Viewer Handheld, Android Viewer Handheld Play, Android Meta Quest, iOS Viewer, iOS Zapbox]  # These will all be overwritten, but because we have the flavors matrix as well, we can't just add configurations via include; they'll overwrite each other. This way ensures that we get each one
+        # Fork build for testing the movie-making features: the Windows VR (OpenXR / SteamVR) app only.
+        name: [Windows OpenXR]
         include:
           - name: Windows OpenXR
             targetPlatform: StandaloneWindows64
             vrsdk: OpenXR
             cache: Windows
             extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: Linux
-            targetPlatform: StandaloneLinux64
-            vrsdk: Monoscopic  # All builds include monoscopic, but this one has no additional XrSdk, so we'll keep the name monoscopic
-            cache: Linux
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: MacOS
-            targetPlatform: StandaloneOSX
-            vrsdk: Monoscopic
-            cache: MacOS
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: Android OpenXR
-            targetPlatform: Android
-            androidTargetSdkVersion: AndroidApiLevel35
-            vrsdk: OpenXR
-            cache: Android_Vulkan
-            extraoptions: -btb-il2cpp
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: Android AndroidXR
-            targetPlatform: Android
-            androidTargetSdkVersion: AndroidApiLevel35
-            vrsdk: AndroidXR
-            cache: Android_Vulkan
-            extraoptions: -btb-il2cpp
-            androidExportType: androidAppBundle
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          # Preserve both headset Viewer products alongside the separate handheld APK.
-          - name: Android Viewer OpenXR
-            targetPlatform: Android
-            androidTargetSdkVersion: AndroidApiLevel35
-            vrsdk: OpenXR
-            cache: Android_Vulkan
-            extraoptions: -btb-il2cpp
-            extra_defines: OPEN_BRUSH_VIEWER
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: Android Viewer AndroidXR
-            targetPlatform: Android
-            androidTargetSdkVersion: AndroidApiLevel35
-            vrsdk: AndroidXR
-            cache: Android_Vulkan
-            extraoptions: -btb-il2cpp
-            androidExportType: androidAppBundle
-            extra_defines: OPEN_BRUSH_VIEWER
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: Android Viewer Handheld
-            targetPlatform: Android
-            androidTargetSdkVersion: AndroidApiLevel35
-            vrsdk: Monoscopic
-            cache: Android_Vulkan
-            extraoptions: -btb-il2cpp
-            extra_defines: OPEN_BRUSH_VIEWER
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: Android Viewer Handheld Play
-            targetPlatform: Android
-            androidTargetSdkVersion: AndroidApiLevel36  # Google Play mobile updates require API 36.
-            vrsdk: Monoscopic
-            cache: Android_Vulkan
-            extraoptions: -btb-il2cpp
-            androidExportType: androidAppBundle
-            extra_defines: OPEN_BRUSH_VIEWER
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          # The Meta store requires its original application ID, irrespective of the XR loader.
-          - name: Android Meta Quest
-            targetPlatform: Android
-            androidTargetSdkVersion: AndroidApiLevel34  # Meta upload validation rejects SDK 35; keep this separate from Google Play.
-            vrsdk: OpenXR
-            cache: Android_Vulkan
-            extraoptions: -btb-il2cpp
-            extra_defines: USE_QUEST_PACKAGE_NAME
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER
-
-          - name: iOS Viewer
-            targetPlatform: iOS
-            vrsdk: OpenXR
-            cache: iOS
-            extraoptions: -btb-il2cpp
-            extra_defines: OPEN_BRUSH_VIEWER
-            packages_to_remove: com.unity.formats.usd
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER  # The Fusion plugin does not reliably set these Fusion symbols for iOS command-line builds.
-
-          - name: iOS Zapbox
-            targetPlatform: iOS
-            vrsdk: Zapbox
-            cache: iOS
-            extraoptions: -btb-il2cpp
-            extra_defines: ZAPBOX_SUPPORTED
-            packages_to_remove: com.unity.formats.usd
-            extra_photon_defines: MP_PHOTON CROSS_PLATFORM_INPUT MOBILE_INPUT PHOTON_VOICE_DEFINED FUSION_WEAVER FUSION2 FUSION_2_1_OR_NEWER  # The Fusion plugin does not reliably set these Fusion symbols for iOS command-line builds.
 
     steps:
       - name: Set masking
