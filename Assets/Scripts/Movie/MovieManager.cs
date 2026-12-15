@@ -42,6 +42,13 @@ namespace TiltBrush.Movie
 
         public void NotifyChanged() => Changed?.Invoke();
 
+        /// Call after editing Model: flags the sketch as having unsaved changes.
+        public void MarkEdited()
+        {
+            SketchMemoryScript.m_Instance?.MarkUnrecordedChange();
+            NotifyChanged();
+        }
+
         /// Called when the scene is cleared (new sketch, or before a full load).
         public void Reset()
         {
@@ -65,6 +72,29 @@ namespace TiltBrush.Movie
             int track = anim.GetCanvasLocation(canvas).Item1;
             if (track < 0 || track >= anim.Timeline.Count) return null;
             return anim.Timeline[track].Id;
+        }
+
+        /// Runtime key for a layer number as shown in the layer panel (and used by layer.* API
+        /// commands), or null.
+        public int? LayerKeyForLayerIndex(int layerIndex)
+        {
+            CanvasScript canvas = App.Scene.GetCanvasByLayerIndex(layerIndex);
+            return canvas != null ? LayerKeyForCanvas(canvas) : null;
+        }
+
+        /// The layer's canvas at the current animation frame, or null if it was deleted.
+        public CanvasScript CanvasForLayerKey(int key)
+        {
+            var anim = Animation;
+            int track = TrackIndexForLayerKey(key);
+            return anim != null && track >= 0 ? anim.GetTimelineCanvas(track, anim.FrameOn) : null;
+        }
+
+        /// Layer number for a key, or -1 if the layer was deleted.
+        public int LayerIndexForKey(int key)
+        {
+            CanvasScript canvas = CanvasForLayerKey(key);
+            return canvas != null ? App.Scene.GetIndexOfCanvas(canvas) : -1;
         }
 
         /// Index of the live (not deleted) track with this key, or -1.

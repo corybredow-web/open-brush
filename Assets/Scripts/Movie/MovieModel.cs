@@ -130,6 +130,71 @@ namespace TiltBrush.Movie
 
         public double TotalSeconds => Shots.Sum(s => Math.Max(0, s.DurationSeconds));
 
+        // ---- Editing ----
+
+        public MovieSet AddSet(string name)
+        {
+            var set = new MovieSet { Id = NextSetId(), Name = name ?? "" };
+            Sets.Add(set);
+            return set;
+        }
+
+        /// Removes a set and every shot's reference to it. Returns false if there is no such set.
+        public bool RemoveSet(int setId)
+        {
+            int removed = Sets.RemoveAll(s => s.Id == setId);
+            foreach (var shot in Shots)
+            {
+                shot.Sets.RemoveAll(id => id == setId);
+            }
+            return removed > 0;
+        }
+
+        /// Adds a shot at the end, or at `index` (clamped).
+        public MovieShot AddShot(string name, double seconds, int index = -1)
+        {
+            var shot = new MovieShot { Id = NextShotId(), Name = name ?? "", DurationSeconds = Math.Max(0, seconds) };
+            if (index < 0 || index > Shots.Count)
+            {
+                Shots.Add(shot);
+            }
+            else
+            {
+                Shots.Insert(index, shot);
+            }
+            return shot;
+        }
+
+        public bool RemoveShot(int shotId) => Shots.RemoveAll(s => s.Id == shotId) > 0;
+
+        /// Moves a shot to position `index` in the shot list (clamped).
+        public bool MoveShot(int shotId, int index)
+        {
+            var shot = FindShot(shotId);
+            if (shot == null)
+            {
+                return false;
+            }
+            Shots.Remove(shot);
+            Shots.Insert(Math.Max(0, Math.Min(index, Shots.Count)), shot);
+            return true;
+        }
+
+        /// A copy of a shot placed right after it, with a new id: handy for the reverse angle
+        /// of a dialogue, or another take of the same moment.
+        public MovieShot DuplicateShot(int shotId)
+        {
+            var shot = FindShot(shotId);
+            if (shot == null)
+            {
+                return null;
+            }
+            var copy = shot.Clone();
+            copy.Id = NextShotId();
+            Shots.Insert(Shots.IndexOf(shot) + 1, copy);
+            return copy;
+        }
+
         /// A copy with every layer and camera path key passed through the maps. Keys that
         /// map to null (a deleted layer, say) are dropped; a shot whose camera path is gone
         /// falls back to a fixed camera. Sets missing from the model are removed from shots.

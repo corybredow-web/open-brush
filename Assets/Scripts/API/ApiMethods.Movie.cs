@@ -1,0 +1,424 @@
+// Copyright 2026 The Open Brush Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// Movie-making and animation video export features by Cory Bredow and Claude.
+
+using System.Linq;
+using Newtonsoft.Json;
+using TiltBrush.Movie;
+using UnityEngine;
+
+namespace TiltBrush
+{
+    // Movie making: sets (groups of layers) and a shot list with cuts.
+    // Layers are numbered as in the layer panel and the layer.* commands. Sets and shots are
+    // referred to by the id these commands return (see movie.list).
+    public static partial class ApiMethods
+    {
+        private static MovieModel MovieModel => MovieManager.Instance.Model;
+
+        private static string MovieEdited(string result)
+        {
+            MovieManager.Instance.MarkEdited();
+            return result;
+        }
+
+        // Bad ids and layer numbers come back to the caller as "error: ..." rather than as an
+        // exception, which the API would not report.
+        private static string MovieCommand(System.Func<string> command)
+        {
+            try
+            {
+                return command();
+            }
+            catch (System.ArgumentException e)
+            {
+                return $"error: {e.Message}";
+            }
+        }
+
+        private static MovieShot RequireShot(int shotId) =>
+            MovieModel.FindShot(shotId) ?? throw new System.ArgumentException($"No shot {shotId}");
+
+        private static MovieSet RequireSet(int setId) =>
+            MovieModel.FindSet(setId) ?? throw new System.ArgumentException($"No set {setId}");
+
+        private static int RequireLayerKey(int layer) =>
+            MovieManager.Instance.LayerKeyForLayerIndex(layer) ??
+            throw new System.ArgumentException($"No layer {layer}");
+
+        // ---- Overview ----
+
+        [ApiEndpoint("movie.list", "Lists the sets and shots of the movie as JSON")]
+        public static string MovieList()
+        {
+            return MovieCommand(() =>
+            {
+                var mm = MovieManager.Instance;
+                var sets = MovieModel.Sets.Select(s => new
+                {
+                    s.Id,
+                    s.Name,
+                    Layers = s.Layers.Select(mm.LayerIndexForKey).Where(i => i >= 0).ToArray(),
+                });
+                var shots = MovieModel.Shots.Select((s, i) => new
+                {
+                    Position = i,
+                    s.Id,
+                    s.Name,
+                    Seconds = s.DurationSeconds,
+                    Camera = s.Camera.ToString(),
+                    s.Sets,
+                    Time = s.TimeMode.ToString(),
+                    s.JumpToFrame,
+                    HideLayers = s.HideLayers.Select(mm.LayerIndexForKey).Where(i => i >= 0).ToArray(),
+                    ShowLayers = s.ShowLayers.Select(mm.LayerIndexForKey).Where(i => i >= 0).ToArray(),
+                });
+                return JsonConvert.SerializeObject(new
+                {
+                    TotalSeconds = MovieModel.TotalSeconds,
+                    Sets = sets,
+                    Shots = shots,
+                });
+            });
+        }
+
+        // ---- Sets ----
+
+        [ApiEndpoint("movie.set.add", "Creates a set (a named group of layers). Returns its id", "House")]
+        public static string MovieSetAdd(string name)
+        {
+            return MovieCommand(() =>
+            {
+                return MovieEdited(MovieModel.AddSet(name).Id.ToString());
+            });
+        }
+
+        [ApiEndpoint("movie.set.rename", "Renames a set", "1,Kitchen")]
+        public static string MovieSetRename(int setId, string name)
+        {
+            return MovieCommand(() =>
+            {
+                RequireSet(setId).Name = name;
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.set.delete", "Deletes a set (its layers are kept)", "1")]
+        public static string MovieSetDelete(int setId)
+        {
+            return MovieCommand(() =>
+            {
+                return MovieEdited(MovieModel.RemoveSet(setId) ? "ok" : $"No set {setId}");
+            });
+        }
+
+        [ApiEndpoint("movie.set.addlayer", "Adds a layer to a set", "1,2")]
+        public static string MovieSetAddLayer(int setId, int layer)
+        {
+            return MovieCommand(() =>
+            {
+                var set = RequireSet(setId);
+                int key = RequireLayerKey(layer);
+                if (!set.Layers.Contains(key))
+                {
+                    set.Layers.Add(key);
+                }
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.set.addactivelayer", "Adds the active layer to a set", "1")]
+        public static string MovieSetAddActiveLayer(int setId)
+        {
+            return MovieCommand(() =>
+            {
+                var set = RequireSet(setId);
+                int key = MovieManager.Instance.LayerKeyForCanvas(App.Scene.ActiveCanvas) ??
+                    throw new System.ArgumentException("No active layer");
+                if (!set.Layers.Contains(key))
+                {
+                    set.Layers.Add(key);
+                }
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.set.removelayer", "Removes a layer from a set", "1,2")]
+        public static string MovieSetRemoveLayer(int setId, int layer)
+        {
+            return MovieCommand(() =>
+            {
+                RequireSet(setId).Layers.Remove(RequireLayerKey(layer));
+                return MovieEdited("ok");
+            });
+        }
+
+        // ---- Shots ----
+
+        [ApiEndpoint("movie.shot.add",
+            "Adds a shot at the end of the shot list, filmed from your current view. Returns its id",
+            "Wake up,4")]
+        public static string MovieShotAdd(string name, float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = MovieModel.AddShot(name, seconds);
+                Transform view = App.VrSdk.GetVrCamera().transform;
+                shot.FixedPose = MovieDirector.PoseFromWorld(view.position, view.rotation);
+                return MovieEdited(shot.Id.ToString());
+            });
+        }
+
+        [ApiEndpoint("movie.shot.duplicate",
+            "Copies a shot right after itself (for a reverse angle or another take). Returns the new id",
+            "1")]
+        public static string MovieShotDuplicate(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                var copy = MovieModel.DuplicateShot(shotId) ??
+                    throw new System.ArgumentException($"No shot {shotId}");
+                return MovieEdited(copy.Id.ToString());
+            });
+        }
+
+        [ApiEndpoint("movie.shot.delete", "Deletes a shot", "1")]
+        public static string MovieShotDelete(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                return MovieEdited(MovieModel.RemoveShot(shotId) ? "ok" : $"No shot {shotId}");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.move", "Moves a shot to a position in the shot list (0 = first)", "3,0")]
+        public static string MovieShotMove(int shotId, int position)
+        {
+            return MovieCommand(() =>
+            {
+                return MovieEdited(MovieModel.MoveShot(shotId, position) ? "ok" : $"No shot {shotId}");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.rename", "Renames a shot", "1,Drive to the store")]
+        public static string MovieShotRename(int shotId, string name)
+        {
+            return MovieCommand(() =>
+            {
+                RequireShot(shotId).Name = name;
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.seconds", "Sets how long a shot lasts", "1,2.5")]
+        public static string MovieShotSeconds(int shotId, float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                RequireShot(shotId).DurationSeconds = Mathf.Max(0, seconds);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.addset", "Shows a set in a shot", "1,2")]
+        public static string MovieShotAddSet(int shotId, int setId)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                RequireSet(setId);
+                if (!shot.Sets.Contains(setId))
+                {
+                    shot.Sets.Add(setId);
+                }
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.removeset", "Stops showing a set in a shot", "1,2")]
+        public static string MovieShotRemoveSet(int shotId, int setId)
+        {
+            return MovieCommand(() =>
+            {
+                RequireShot(shotId).Sets.Remove(setId);
+                return MovieEdited("ok");
+            });
+        }
+
+        // Cameras
+
+        [ApiEndpoint("movie.shot.camera.view", "Films a shot from a fixed camera at your current view", "1")]
+        public static string MovieShotCameraView(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                Transform view = App.VrSdk.GetVrCamera().transform;
+                shot.Camera = ShotCameraKind.Fixed;
+                shot.FixedPose = MovieDirector.PoseFromWorld(view.position, view.rotation);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.camera.path",
+            "Films a shot along the current camera path (the one selected in the camera path tool)",
+            "1")]
+        public static string MovieShotCameraPath(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                var current = WidgetManager.m_Instance.GetCurrentCameraPath();
+                if (current == null || current.WidgetScript.Path.belongsToAnimation)
+                {
+                    throw new System.ArgumentException("Select a camera path first");
+                }
+                shot.Camera = ShotCameraKind.Path;
+                shot.CameraPath = MovieManager.Instance.KeyForCameraPath(current.WidgetScript);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.camera.fov",
+            "Field of view in degrees for a fixed camera (0 = keep the camera's setting)", "1,40")]
+        public static string MovieShotCameraFov(int shotId, float degrees)
+        {
+            return MovieCommand(() =>
+            {
+                RequireShot(shotId).FixedFov = Mathf.Max(0, degrees);
+                return MovieEdited("ok");
+            });
+        }
+
+        // Story time at the cut
+
+        [ApiEndpoint("movie.shot.time.continue",
+            "At this cut, story time carries on from the previous shot (a new angle, or another place at the same moment)",
+            "1")]
+        public static string MovieShotTimeContinue(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                RequireShot(shotId).TimeMode = CutTimeMode.Continue;
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.time.jump", "At this cut, story time jumps to an animation frame", "1,40")]
+        public static string MovieShotTimeJump(int shotId, int frame)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                shot.TimeMode = CutTimeMode.JumpToFrame;
+                shot.JumpToFrame = Mathf.Max(0, frame);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.time.resume",
+            "At this cut, the shot's sets pick up where they were last on screen (returning to a scene)",
+            "1")]
+        public static string MovieShotTimeResume(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                RequireShot(shotId).TimeMode = CutTimeMode.ResumeSets;
+                return MovieEdited("ok");
+            });
+        }
+
+        // Takes: per-shot layer overrides
+
+        [ApiEndpoint("movie.shot.hidelayer",
+            "Hides a layer in this shot even if its set is shown (to choose a take)", "1,3")]
+        public static string MovieShotHideLayer(int shotId, int layer)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                int key = RequireLayerKey(layer);
+                shot.ShowLayers.Remove(key);
+                if (!shot.HideLayers.Contains(key))
+                {
+                    shot.HideLayers.Add(key);
+                }
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.showlayer",
+            "Shows a layer in this shot even if its set is hidden", "1,3")]
+        public static string MovieShotShowLayer(int shotId, int layer)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                int key = RequireLayerKey(layer);
+                shot.HideLayers.Remove(key);
+                if (!shot.ShowLayers.Contains(key))
+                {
+                    shot.ShowLayers.Add(key);
+                }
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.clearlayers", "Removes a shot's layer overrides", "1")]
+        public static string MovieShotClearLayers(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                shot.HideLayers.Clear();
+                shot.ShowLayers.Clear();
+                return MovieEdited("ok");
+            });
+        }
+
+        // ---- Playback and rendering ----
+
+        [ApiEndpoint("movie.play", "Plays the movie in the app, optionally from a time in seconds", "0")]
+        public static string MoviePlay(float fromSeconds = 0)
+        {
+            return MovieCommand(() =>
+            {
+                return MovieDirector.Instance.Play(fromSeconds) ? "playing" : "Nothing to play (add shots first), or a recording is in progress";
+            });
+        }
+
+        [ApiEndpoint("movie.stop", "Stops movie playback or rendering")]
+        public static string MovieStop()
+        {
+            return MovieCommand(() =>
+            {
+                MovieDirector.Instance.Stop();
+                return "stopped";
+            });
+        }
+
+        [ApiEndpoint("movie.render",
+            "Renders the movie to a video file (offline: frame-exact, slower than real time)")]
+        public static string MovieRender()
+        {
+            return MovieCommand(() =>
+            {
+                return MovieDirector.Instance.RenderVideo()
+                    ? "rendering"
+                    : "Nothing to render (add shots first), or a recording is in progress";
+            });
+        }
+    }
+}

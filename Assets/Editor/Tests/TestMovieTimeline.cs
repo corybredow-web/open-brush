@@ -236,5 +236,43 @@ namespace TiltBrush.Tests
             Assert.AreEqual(8, m.NextShotId());
             Assert.AreEqual(1, new MovieModel().NextShotId());
         }
+
+        [Test]
+        public void EditingSetsAndShots()
+        {
+            var m = new MovieModel();
+            var house = m.AddSet("House");
+            var store = m.AddSet("Store");
+            Assert.AreEqual(1, house.Id);
+            Assert.AreEqual(2, store.Id);
+
+            var a = m.AddShot("A", 3);
+            var b = m.AddShot("B", 2);
+            var first = m.AddShot("Opening", 1, index: 0);
+            CollectionAssert.AreEqual(new[] { first.Id, a.Id, b.Id }, m.Shots.Select(s => s.Id).ToList());
+
+            a.Sets.Add(house.Id);
+            a.Sets.Add(store.Id);
+            Assert.IsTrue(m.RemoveSet(store.Id));
+            CollectionAssert.AreEqual(new[] { house.Id }, a.Sets);
+            Assert.IsFalse(m.RemoveSet(store.Id));
+
+            Assert.IsTrue(m.MoveShot(first.Id, 99));
+            CollectionAssert.AreEqual(new[] { a.Id, b.Id, first.Id }, m.Shots.Select(s => s.Id).ToList());
+            Assert.IsTrue(m.MoveShot(first.Id, -5));
+            Assert.AreEqual(first.Id, m.Shots[0].Id);
+
+            var reverse = m.DuplicateShot(a.Id);
+            Assert.AreEqual(2, m.Shots.IndexOf(reverse));
+            Assert.AreNotEqual(a.Id, reverse.Id);
+            CollectionAssert.AreEqual(a.Sets, reverse.Sets);
+            reverse.Sets.Clear();
+            Assert.AreEqual(1, a.Sets.Count); // a real copy, not shared lists
+
+            Assert.IsTrue(m.RemoveShot(b.Id));
+            Assert.IsFalse(m.RemoveShot(b.Id));
+            Assert.IsNull(m.DuplicateShot(12345));
+            Assert.AreEqual(0.0, m.AddShot("neg", -4).DurationSeconds, 0);
+        }
     }
 }
