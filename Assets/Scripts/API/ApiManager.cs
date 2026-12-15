@@ -131,6 +131,8 @@ namespace TiltBrush
             m_CommandStatuses = new Dictionary<string, string>();
             PopulateExampleScripts();
             PopulateUserScripts();
+            // Movie editor page state (see movie_editor.html).
+            Movie.MovieStatePublisher.RegisterHandler(App.HttpServer);
             BrushTransformStack = new Stack<(Vector3, Quaternion)>();
             ResetBrushTransform();
 
@@ -890,6 +892,7 @@ Success. If you are not automatically redirected, please visit <a href='{success
             HandleApiCommand();
             OutgoingApiCommand();
             UpdateCameraView();
+            Movie.MovieStatePublisher.PublishIfDue();
         }
 
         IEnumerator ScreenCap()

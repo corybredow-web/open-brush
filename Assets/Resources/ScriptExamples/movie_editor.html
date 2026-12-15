@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<!--
+  Open Brush movie editor: sets, shots, cuts, soundtrack, markers and timing.
+  Open http://localhost:40074/examplescripts/movie_editor.html while Open Brush is running.
+  Movie-making and animation video export features by Cory Bredow and Claude.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Open Brush Movie Editor</title>
+<style>
+  :root { --bg:#16181d; --panel:#1f2229; --line:#2e323c; --text:#e6e8ee; --muted:#9aa1b2; --accent:#6aa8ff; --warn:#ff8a6a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; z-index:2; display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+           padding:10px 16px; background:#101217; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  main { display:grid; grid-template-columns: minmax(280px, 360px) 1fr; gap:16px; padding:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:16px; }
+  h2 { font-size:14px; margin:0 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  h2 .muted { text-transform:none; letter-spacing:0; }
+  button, select, input { font:inherit; color:var(--text); background:#2a2e37; border:1px solid var(--line);
+                          border-radius:5px; padding:4px 8px; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#0b1220; border-color:var(--accent); }
+  button.danger:hover { border-color:var(--warn); color:var(--warn); }
+  input[type=number] { width:5.5em; }
+  input.name { width:11em; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:4px 0; }
+  .muted { color:var(--muted); }
+  .chips label { display:inline-flex; gap:3px; align-items:center; background:#262a33; border-radius:4px;
+                 padding:1px 6px; margin:2px; white-space:nowrap; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; vertical-align:top; padding:6px; border-top:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  tr.current td { background:#23324a; }
+  #status { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #error { color:var(--warn); }
+  .card { border:1px solid var(--line); border-radius:6px; padding:8px; margin-bottom:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Movie editor</h1>
+  <button class="primary" id="play">▶ Play</button>
+  <label class="muted">from <input id="playFrom" type="number" step="0.01" min="0" value="0"> s</label>
+  <select id="playMarker"><option value="">or from marker…</option></select>
+  <button id="stop">■ Stop</button>
+  <button id="render">● Render video</button>
+  <label class="muted">Playhead <input id="seek" type="number" step="0.01" min="0"> s</label>
+  <span id="status">connecting…</span>
+  <span id="error"></span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Soundtrack</h2>
+      <div class="row"><select id="soundtrack"></select></div>
+      <div class="row muted">starts at <input id="soundtrackStart" type="number" step="0.01"> s into the movie</div>
+      <div class="muted">Audio files go in Open Brush/Media Library/Sound Clips.</div>
+    </section>
+    <section>
+      <h2>Markers</h2>
+      <div id="markers"></div>
+      <div class="row">
+        <input id="markerName" class="name" placeholder="name, e.g. OH NO">
+        <input id="markerTime" type="number" step="0.01" placeholder="secs">
+        <button id="addMarker">Add</button>
+        <button id="markNow" title="At the playhead, or the moment you hear while the movie plays">Mark now</button>
+      </div>
+    </section>
+    <section>
+      <h2>Sets</h2>
+      <div id="sets"></div>
+      <div class="row">
+        <input id="setName" class="name" placeholder="new set, e.g. House">
+        <button id="addSet">New set</button>
+        <button id="addSetActive">New set from active layer</button>
+      </div>
+    </section>
+    <section>
+      <h2>Hide / show keys</h2>
+      <div id="keys"></div>
+      <div class="row">
+        <select id="keyLayer"></select>
+        <input id="keyTime" type="number" step="0.01" placeholder="secs">
+        <button id="keyHide">Hide</button>
+        <button id="keyShow">Show</button>
+      </div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Shots <span class="muted" id="total"></span></h2>
+      <table>
+        <thead><tr><th>#</th><th>Shot</th><th>Camera</th><th>Sets</th><th>At the cut</th><th>Follow</th><th>Takes</th><th></th></tr></thead>
+        <tbody id="shots"></tbody>
+      </table>
+      <div class="row" style="margin-top:10px">
+        <input id="shotName" class="name" placeholder="new shot, e.g. The pitch">
+        <input id="shotSeconds" type="number" step="0.1" min="0" value="3"> s
+        <button id="addShot" title="Filmed from where you stand in the headset">New shot from my view</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+let state = null, lastJson = "";
+
+// Commands go to Open Brush's API queue; parameters are comma separated.
+function cmd(name, ...args) {
+  const params = args.map(a => typeof a === "number" ? String(+a.toFixed(4)) : String(a)).join(",");
+  return fetch("/api/v1?" + name + "=" + encodeURIComponent(params)).then(() => setTimeout(poll, 150));
+}
+// Names inside comma-separated parameter lists can't contain commas.
+const clean = s => String(s || "").replace(/,/g, " ").trim();
+const num = (id) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? null : v; };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const secs = s => (Math.round(s * 100) / 100).toFixed(2);
+
+function layerName(i) {
+  const l = state.layers.find(x => x.index === i);
+  return l ? `${i}: ${l.name}` : `layer ${i}`;
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/movie/state", { cache: "no-store" });
+    const json = await r.text();
+    document.getElementById("error").textContent = "";
+    const s = JSON.parse(json);
+    if (s.error) { document.getElementById("error").textContent = s.error; return; }
+    state = s;
+    renderStatus();
+    // Don't redraw under someone typing or choosing.
+    const a = document.activeElement;
+    if (json !== lastJson && !(a && a.matches("main input, main select"))) {
+      lastJson = json;
+      render();
+    }
+  } catch (e) {
+    document.getElementById("status").textContent = "Open Brush is not reachable";
+  }
+}
+
+function renderStatus() {
+  const st = state.status;
+  const shot = st.shotIndex >= 0 ? ` · shot ${st.shotIndex + 1}` : "";
+  document.getElementById("status").textContent = st.mode === "Idle"
+    ? `playhead ${secs(st.playheadSeconds)}s${st.recording ? " · recording" : ""}`
+    : `${st.mode} ${secs(st.movieSeconds)}s / ${secs(state.totalSeconds)}s${shot}`;
+  const seek = document.getElementById("seek");
+  if (document.activeElement !== seek) seek.value = secs(st.playheadSeconds);
+  document.querySelectorAll("#shots tr").forEach((tr, i) =>
+    tr.classList.toggle("current", st.mode !== "Idle" && i === st.shotIndex));
+}
+
+function layerOptions(selected, includeNone) {
+  return (includeNone ? `<option value="-1"${selected < 0 ? " selected" : ""}>none</option>` : "") +
+    state.layers.map(l => `<option value="${l.index}"${l.index === selected ? " selected" : ""}>${esc(layerName(l.index))}</option>`).join("");
+}
+
+function render() {
+  // Soundtrack
+  const files = state.soundClips || [];
+  document.getElementById("soundtrack").innerHTML = `<option value="none">(no soundtrack)</option>` +
+    files.map(f => `<option${f === state.soundtrack ? " selected" : ""}>${esc(f)}</option>`).join("") +
+    (state.soundtrack && !files.includes(state.soundtrack) ? `<option selected>${esc(state.soundtrack)} (missing)</option>` : "");
+  document.getElementById("soundtrackStart").value = state.soundtrackStart;
+
+  // Markers
+  document.getElementById("markers").innerHTML = state.markers.length ? state.markers.map(m =>
+    `<div class="row"><b>${secs(m.seconds)}s</b> ${esc(m.name)}
+      <button data-seekmarker="${esc(m.name)}">go</button>
+      <button data-playmarker="${esc(m.name)}" title="Play the movie from here">▶</button>
+      <button class="danger" data-delmarker="${esc(m.name)}">✕</button></div>`).join("")
+    : `<div class="muted">None yet. Play the movie and press "Mark now" on each beat or word.</div>`;
+  document.getElementById("playMarker").innerHTML = `<option value="">or from marker…</option>` +
+    state.markers.map(m => `<option value="${m.seconds}">${esc(m.name)} (${secs(m.seconds)}s)</option>`).join("");
+
+  // Sets
+  document.getElementById("sets").innerHTML = state.sets.length ? state.sets.map(s =>
+    `<div class="card">
+      <div class="row"><input class="name" value="${esc(s.name)}" data-renameset="${s.id}">
+        <span class="muted">#${s.id}</span>
+        <button class="danger" data-delset="${s.id}" style="margin-left:auto">Delete</button></div>
+      <div class="chips">${state.layers.map(l =>
+        `<label><input type="checkbox" data-setlayer="${s.id}" value="${l.index}"${s.layers.includes(l.index) ? " checked" : ""}>${esc(layerName(l.index))}</label>`).join("")}</div>
+    </div>`).join("") : `<div class="muted">A set is a group of layers, like a house or a car, shown or hidden together.</div>`;
+
+  // Hide / show keys
+  document.getElementById("keyLayer").innerHTML = layerOptions(state.activeLayer, false);
+  const byLayer = {};
+  state.hideShowKeys.forEach(k => (byLayer[k.layer] = byLayer[k.layer] || []).push(k));
+  document.getElementById("keys").innerHTML = Object.keys(byLayer).length ? Object.entries(byLayer).map(([layer, keys]) =>
+    `<div class="row"><b>${esc(layerName(+layer))}</b> ${keys.sort((a, b) => a.seconds - b.seconds)
+      .map(k => `${k.visible ? "show" : "hide"} ${secs(k.seconds)}s`).join(" → ")}
+      <button class="danger" data-clearkeys="${layer}">clear</button></div>`).join("")
+    : `<div class="muted">None. Hide a layer until it should appear, then show it.</div>`;
+
+  // Shots
+  document.getElementById("total").textContent = `· ${secs(state.totalSeconds)}s total`;
+  document.getElementById("shots").innerHTML = state.shots.map((s, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td><input class="name" value="${esc(s.name)}" data-renameshot="${s.id}"><br>
+          <input type="number" step="0.01" min="0" value="${s.seconds}" data-shotsecs="${s.id}"> s
+          <button data-playshot="${i}" title="Play the movie from this shot">▶</button></td>
+      <td>${s.camera === "path" ? "camera path" : "fixed"}<br>
+          <button data-view="${s.id}" title="Fixed camera where you stand in the headset">my view</button>
+          <button data-path="${s.id}" title="The camera path selected in the camera path tool">selected path</button><br>
+          <span class="muted">FOV</span> <input type="number" min="0" step="1" value="${s.fov}" data-fov="${s.id}" title="0 = camera default"></td>
+      <td class="chips">${state.sets.map(set =>
+          `<label><input type="checkbox" data-shotset="${s.id}" value="${set.id}"${s.sets.includes(set.id) ? " checked" : ""}>${esc(set.name)}</label>`).join("") || '<span class="muted">no sets</span>'}</td>
+      <td><select data-timemode="${s.id}">
+            <option value="Continue"${s.timeMode === "Continue" ? " selected" : ""}>story continues</option>
+            <option value="JumpToFrame"${s.timeMode === "JumpToFrame" ? " selected" : ""}>jump to frame</option>
+            <option value="ResumeSets"${s.timeMode === "ResumeSets" ? " selected" : ""}>resume these sets</option>
+          </select>
+          ${s.timeMode === "JumpToFrame" ? `<br>frame <input type="number" min="0" step="1" value="${s.jumpToFrame}" data-jump="${s.id}">` : ""}</td>
+      <td><select data-follow="${s.id}">${layerOptions(s.followLayer, true)}</select>
+          ${s.followLayer >= 0 ? `<br><label><input type="checkbox" data-lookat="${s.id}"${s.lookAt ? " checked" : ""}> look at it</label>` : ""}</td>
+      <td class="chips">
+          ${s.hideLayers.map(l => `<label title="hidden in this shot">hide ${esc(layerName(l))}</label>`).join("")}
+          ${s.showLayers.map(l => `<label title="shown in this shot">show ${esc(layerName(l))}</label>`).join("")}<br>
+          <select data-takelayer="${s.id}">${layerOptions(state.activeLayer, false)}</select>
+          <button data-takehide="${s.id}">hide</button><button data-takeshow="${s.id}">show</button>
+          ${s.hideLayers.length + s.showLayers.length ? `<button data-takeclear="${s.id}">clear</button>` : ""}</td>
+      <td><button data-up="${s.id}" ${i === 0 ? "disabled" : ""}>↑</button>
+          <button data-down="${s.id}" ${i === state.shots.length - 1 ? "disabled" : ""}>↓</button><br>
+          <button data-dup="${s.id}" title="Copy (for a reverse angle or another take)">copy</button>
+          <button class="danger" data-delshot="${s.id}">✕</button></td>
+    </tr>`).join("") || `<tr><td colspan="8" class="muted">No shots yet. Stand where the camera should be and press "New shot from my view".</td></tr>`;
+  renderStatus();
+}
+
+// ---- Events ----
+const $ = id => document.getElementById(id);
+$("play").onclick = () => cmd("movie.play", num("playFrom") || 0);
+$("playMarker").onchange = e => { if (e.target.value) cmd("movie.play", +e.target.value); e.target.blur(); };
+$("stop").onclick = () => cmd("movie.stop");
+$("render").onclick = () => cmd("movie.render");
+$("seek").onchange = () => { const v = num("seek"); if (v !== null) cmd("movie.seek", v); };
+$("soundtrack").onchange = e => { cmd("movie.soundtrack", e.target.value); e.target.blur(); };
+$("soundtrackStart").onchange = () => cmd("movie.soundtrack.start", num("soundtrackStart") || 0);
+$("addMarker").onclick = () => {
+  const t = num("markerTime");
+  if (t === null) cmd("movie.mark", $("markerName").value || " ");
+  else cmd("movie.mark.at", clean($("markerName").value) || "Marker", t);
+  $("markerName").value = ""; $("markerTime").value = "";
+};
+$("markNow").onclick = () => { cmd("movie.mark", $("markerName").value || " "); $("markerName").value = ""; };
+$("addSet").onclick = () => { if ($("setName").value.trim()) cmd("movie.set.add", $("setName").value.trim()); $("setName").value = ""; };
+$("addSetActive").onclick = async () => {
+  const layer = state.layers.find(l => l.index === state.activeLayer);
+  await cmd("movie.set.add", $("setName").value.trim() || (layer ? layer.name : "Set"));
+  $("setName").value = "";
+  // The new set has the highest id; add the active layer to it once it exists.
+  setTimeout(async () => { await poll(); const id = Math.max(...state.sets.map(s => s.id)); cmd("movie.set.addactivelayer", id); }, 400);
+};
+$("keyHide").onclick = () => cmd("movie.layer.hide", +$("keyLayer").value, num("keyTime") ?? state.status.playheadSeconds);
+$("keyShow").onclick = () => cmd("movie.layer.show", +$("keyLayer").value, num("keyTime") ?? state.status.playheadSeconds);
+$("addShot").onclick = () => {
+  cmd("movie.shot.add", clean($("shotName").value) || `Shot ${state.shots.length + 1}`, num("shotSeconds") || 3);
+  $("shotName").value = "";
+};
+
+document.addEventListener("click", e => {
+  const d = e.target.dataset;
+  if (!d) return;
+  if (d.seekmarker) cmd("movie.seek.marker", d.seekmarker);
+  else if (d.playmarker) cmd("movie.play", state.markers.find(m => m.name === d.playmarker).seconds);
+  else if (d.delmarker) cmd("movie.marker.delete", d.delmarker);
+  else if (d.delset) { if (confirm("Delete this set? Its layers are kept.")) cmd("movie.set.delete", +d.delset); }
+  else if (d.clearkeys) cmd("movie.layer.clearkeys", +d.clearkeys);
+  else if (d.playshot) {
+    let t = 0; for (let i = 0; i < +d.playshot; i++) t += Math.max(0, state.shots[i].seconds);
+    cmd("movie.play", t);
+  }
+  else if (d.view) cmd("movie.shot.camera.view", +d.view);
+  else if (d.path) cmd("movie.shot.camera.path", +d.path);
+  else if (d.takehide) cmd("movie.shot.hidelayer", +d.takehide, +document.querySelector(`[data-takelayer="${d.takehide}"]`).value);
+  else if (d.takeshow) cmd("movie.shot.showlayer", +d.takeshow, +document.querySelector(`[data-takelayer="${d.takeshow}"]`).value);
+  else if (d.takeclear) cmd("movie.shot.clearlayers", +d.takeclear);
+  else if (d.up) cmd("movie.shot.move", +d.up, state.shots.findIndex(s => s.id === +d.up) - 1);
+  else if (d.down) cmd("movie.shot.move", +d.down, state.shots.findIndex(s => s.id === +d.down) + 1);
+  else if (d.dup) cmd("movie.shot.duplicate", +d.dup);
+  else if (d.delshot) { if (confirm("Delete this shot?")) cmd("movie.shot.delete", +d.delshot); }
+});
+
+document.addEventListener("change", e => {
+  const t = e.target, d = t.dataset;
+  if (d.renameset) cmd("movie.set.rename", +d.renameset, clean(t.value));
+  else if (d.setlayer) cmd(t.checked ? "movie.set.addlayer" : "movie.set.removelayer", +d.setlayer, +t.value);
+  else if (d.renameshot) cmd("movie.shot.rename", +d.renameshot, clean(t.value));
+  else if (d.shotsecs) cmd("movie.shot.seconds", +d.shotsecs, Math.max(0, +t.value));
+  else if (d.fov) cmd("movie.shot.camera.fov", +d.fov, Math.max(0, +t.value));
+  else if (d.shotset) cmd(t.checked ? "movie.shot.addset" : "movie.shot.removeset", +d.shotset, +t.value);
+  else if (d.timemode) {
+    const shot = state.shots.find(s => s.id === +d.timemode);
+    if (t.value === "Continue") cmd("movie.shot.time.continue", +d.timemode);
+    else if (t.value === "ResumeSets") cmd("movie.shot.time.resume", +d.timemode);
+    else cmd("movie.shot.time.jump", +d.timemode, shot ? shot.jumpToFrame : 0);
+  }
+  else if (d.jump) cmd("movie.shot.time.jump", +d.jump, Math.max(0, Math.round(+t.value)));
+  else if (d.follow) {
+    if (+t.value < 0) cmd("movie.shot.unfollow", +d.follow);
+    else cmd("movie.shot.follow", +d.follow, +t.value, "false");
+  }
+  else if (d.lookat) {
+    const shot = state.shots.find(s => s.id === +d.lookat);
+    cmd("movie.shot.follow", +d.lookat, shot.followLayer, t.checked ? "true" : "false");
+  }
+  else return;
+  if (t.matches("select, input[type=checkbox]")) t.blur();
+});
+
+poll();
+setInterval(poll, 500);
+</script>
+</body>
+</html>
