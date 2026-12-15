@@ -337,6 +337,7 @@ namespace TiltBrush.Movie
         /// render that is stopped early keeps what was captured so far.
         public void Stop()
         {
+            m_HasCameraOverride = false;
             if (m_Mode == Mode.Idle)
             {
                 return;
@@ -504,6 +505,11 @@ namespace TiltBrush.Movie
                 {
                     GetCameraPose(moment, out Vector3 position, out Quaternion rotation, out float? fov);
                     ApplyFollow(moment.Shot, ref position, ref rotation);
+                    if (m_HasCameraOverride)
+                    {
+                        position = m_OverridePosition;
+                        rotation = m_OverrideRotation;
+                    }
                     m_HaveCameraWorld = true;
                     m_CameraWorldPosition = position;
                     m_CameraWorldRotation = rotation;
@@ -581,6 +587,23 @@ namespace TiltBrush.Movie
             TrTransform world = App.Scene.Pose * ToTrTransform(shot.FixedPose);
             position = world.translation;
             rotation = world.rotation;
+        }
+
+        // While the Movie Camera tool frames a shot, the camera follows the hand instead.
+        private bool m_HasCameraOverride;
+        private Vector3 m_OverridePosition;
+        private Quaternion m_OverrideRotation;
+
+        public void SetCameraOverride(Vector3 position, Quaternion rotation)
+        {
+            m_HasCameraOverride = true;
+            m_OverridePosition = position;
+            m_OverrideRotation = rotation;
+        }
+
+        public void ClearCameraOverride()
+        {
+            m_HasCameraOverride = false;
         }
 
         // Followed layers' content centres, in their own canvas space; measured once per movie.

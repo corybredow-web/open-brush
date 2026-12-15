@@ -90,6 +90,11 @@ namespace TiltBrush
             // running in Start: every Awake completes before the first Start, whereas the
             // order between two Starts depends on execution order. Tool Init stays in Start
             // because the tools themselves need the rest of the app to be up.
+            // The Movie Camera tool is built in code rather than placed in the scene.
+            if (GetComponentInChildren<Movie.MovieTool>(true) == null)
+            {
+                Movie.MovieTool.Create(transform);
+            }
             m_Tools = GetComponentsInChildren<BaseTool>(true);
             m_ActiveToolIndex = 0;
         }

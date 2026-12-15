@@ -105,6 +105,31 @@ namespace TiltBrush.Movie
         private static double NowSeconds =>
             MovieDirector.IsActive ? Director.CurrentSeconds : App.Scene.animationUI_manager?.StorySeconds ?? 0;
 
+        /// Holds the movie on the current shot's first frame (starting a paused preview).
+        public static bool CueCurrentShot()
+        {
+            var shot = CurrentShot;
+            if (shot == null) return false;
+            CueShot(shot);
+            return MovieDirector.IsActive;
+        }
+
+        /// The Movie Camera tool's trigger: the current shot is filmed from this pose.
+        public static void FrameCurrentShot(Vector3 position, Quaternion rotation)
+        {
+            var shot = CurrentShot;
+            if (shot == null) return;
+            if (Director.StandingInCamera)
+            {
+                Tell("Step out of the camera first, then frame with your hand");
+                return;
+            }
+            bool wasPath = shot.Camera == ShotCameraKind.Path;
+            shot.Camera = ShotCameraKind.Fixed;
+            shot.FixedPose = MovieDirector.PoseFromWorld(position, rotation);
+            Edited(wasPath ? $"{shot.Name}: framed (now a still camera, not its path)" : $"{shot.Name}: framed");
+        }
+
         // ---- Transport and views ----
 
         public static void PlayPause()

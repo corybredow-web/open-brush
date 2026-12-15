@@ -205,6 +205,8 @@ namespace TiltBrush
             ExportGaussianSplatPoses = 9601,
             MergeBrushStrokes = 10000,
             RepaintOptions = 11500,
+            // Long-press on the Movie Camera tool button: its options popup.
+            MovieToolOptions = 11600,
             OpenNumericInputPopup = 12000,
             LoadQuillConfirmUnsaved = 13000,
             LoadQuillFile = 13001,
@@ -1445,7 +1447,9 @@ namespace TiltBrush
                 && m_GrabBrush.grabbingWorld == false
                 && m_CurrentGazeObject == -1 // free up swipe for use by gaze object
                 && (m_ControlsType != ControlsType.SixDofControllers || InputManager.Brush.IsTrackedObjectValid) // TODO:Mikesky - very hacky
-                && SketchSurfacePanel.m_Instance.ActiveTool.m_Type != BaseTool.ToolType.MultiCamTool;
+                && SketchSurfacePanel.m_Instance.ActiveTool.m_Type != BaseTool.ToolType.MultiCamTool
+                // The Movie Camera tool also swipes between shots, like the Camera tool.
+                && SketchSurfacePanel.m_Instance.ActiveTool.m_Type != BaseTool.ToolType.MovieTool;
 
             if (m_EatToolScaleInput)
             {
@@ -5488,6 +5492,7 @@ namespace TiltBrush
                     CameraCaptureRuntime.m_Instance.StartAllCapture();
                     break;
                 case GlobalCommands.RepaintOptions:
+                case GlobalCommands.MovieToolOptions:
                 case GlobalCommands.OpenNavigationPopup:
                 case GlobalCommands.MultiplayerPanelOptions:
                 case GlobalCommands.MultiplayerJoinRoom:
