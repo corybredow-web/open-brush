@@ -15,6 +15,7 @@
 // Movie-making and animation video export features by Cory Bredow and Claude.
 
 using System.Collections.Generic;
+using System.Linq;
 using TiltBrush.FrameAnimation;
 using UnityEngine;
 
@@ -59,6 +60,7 @@ namespace TiltBrush.Movie
         private double m_PreviewFromSeconds;
         private int m_LastShotIndex = -1;
         private bool m_RenderStarting;
+        private ShotLayerVisibility m_ShotLayers;
         private readonly Dictionary<int, bool> m_OriginalVisibility = new Dictionary<int, bool>();
 
         public Mode CurrentMode => m_Mode;
@@ -214,6 +216,7 @@ namespace TiltBrush.Movie
             }
             m_OriginalVisibility.Clear();
             m_LastShotIndex = -1;
+            m_ShotLayers = null;
             m_Timeline = null;
             Rig?.SetMovieControl(false);
             if (!VideoRecorderUtils.IsCapturing)
@@ -289,6 +292,7 @@ namespace TiltBrush.Movie
                 // A cut: switch sets and takes.
                 m_LastShotIndex = moment.ShotIndex;
                 ShotLayerVisibility layers = m_Timeline.LayersFor(moment.Shot);
+                m_ShotLayers = layers;
                 foreach (int key in layers.Hidden)
                 {
                     SetLayerVisible(key, false);
@@ -301,6 +305,7 @@ namespace TiltBrush.Movie
 
             AnimationCaptureClock.SetExplicit(moment.StorySeconds);
             Animation?.ApplyCaptureTimeNow();
+            ApplyAppearances(Animation?.StorySeconds ?? moment.StorySeconds);
 
             if (applyRigCamera)
             {
@@ -316,6 +321,28 @@ namespace TiltBrush.Movie
                 }
             }
             return true;
+        }
+
+        /// Hide now / show now keys, at the same story time the animation is showing.
+        private void ApplyAppearances(double storySeconds)
+        {
+            var model = MovieManager.Instance.Model;
+            if (model.Appearances.Count == 0)
+            {
+                return;
+            }
+            foreach (int layer in model.Appearances.Select(a => a.Layer).Distinct())
+            {
+                if (m_ShotLayers != null && m_ShotLayers.Hidden.Contains(layer))
+                {
+                    continue; // Its set is off screen in this shot.
+                }
+                bool? keyed = model.AppearanceAt(layer, storySeconds);
+                bool visible = keyed ??
+                    ((m_ShotLayers != null && m_ShotLayers.Shown.Contains(layer)) ||
+                     (m_OriginalVisibility.TryGetValue(layer, out bool own) && own));
+                SetLayerVisible(layer, visible);
+            }
         }
 
         // ------------------------------------------------------------------------------------ //

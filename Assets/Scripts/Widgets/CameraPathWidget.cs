@@ -665,6 +665,8 @@ namespace TiltBrush
 
                 CameraPathPositionKnot knot = go.GetComponent<CameraPathPositionKnot>();
                 knot.TangentMagnitude = cameraPath.PathKnots[i].TangentMagnitude;
+                knot.ArriveSeconds = cameraPath.PathKnots[i].ArriveSeconds;
+                knot.LeaveSeconds = cameraPath.PathKnots[i].LeaveSeconds;
 
                 widget.m_Path.PositionKnots.Add(knot);
                 widget.m_Path.AllKnots.Add(knot);

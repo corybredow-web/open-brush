@@ -274,5 +274,38 @@ namespace TiltBrush.Tests
             Assert.IsNull(m.DuplicateShot(12345));
             Assert.AreEqual(0.0, m.AddShot("neg", -4).DurationSeconds, 0);
         }
+
+        [Test]
+        public void HideAndShowKeysFollowStoryTime()
+        {
+            var m = new MovieModel();
+            const int Ball = 5;
+            m.SetAppearance(Ball, 0, visible: false);     // hidden in the glove
+            m.SetAppearance(Ball, 1.0, visible: true);    // in the hand
+            m.SetAppearance(Ball, 7.25, visible: false);  // gone after the window
+            Assert.IsNull(m.AppearanceAt(Ball, -1));
+            Assert.AreEqual(false, m.AppearanceAt(Ball, 0.5));
+            Assert.AreEqual(true, m.AppearanceAt(Ball, 1.0));
+            Assert.AreEqual(true, m.AppearanceAt(Ball, 7.2));
+            Assert.AreEqual(false, m.AppearanceAt(Ball, 7.25));
+            Assert.IsNull(m.AppearanceAt(99, 3));
+
+            m.SetAppearance(Ball, 1.0, visible: false);   // replaces the key at 1.0
+            Assert.AreEqual(3, m.Appearances.Count);
+            Assert.AreEqual(false, m.AppearanceAt(Ball, 2));
+            Assert.IsFalse(m.IsEmpty);
+        }
+
+        [Test]
+        public void RemapCarriesHideAndShowKeys()
+        {
+            var m = new MovieModel();
+            m.SetAppearance(5, 1, true);
+            m.SetAppearance(6, 2, false); // layer 6 deleted
+            var saved = m.Remap(l => l == 6 ? (int?)null : l * 10, c => c);
+            Assert.AreEqual(1, saved.Appearances.Count);
+            Assert.AreEqual(50, saved.Appearances[0].Layer);
+            Assert.AreEqual(5, m.Appearances[0].Layer);
+        }
     }
 }

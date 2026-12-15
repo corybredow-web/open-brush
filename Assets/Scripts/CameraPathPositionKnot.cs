@@ -51,6 +51,16 @@ namespace TiltBrush
             set { m_TangentMagnitude = value; }
         }
 
+        /// Animation paths only: story time (seconds) the object reaches this anchor, or null
+        /// to let it be worked out from the anchors around it.
+        public double? ArriveSeconds { get; set; }
+
+        /// Animation paths only: story time the object leaves this anchor after holding there,
+        /// or null for no hold.
+        public double? LeaveSeconds { get; set; }
+
+        public bool IsTimed => ArriveSeconds.HasValue;
+
         override public Transform GetGrabTransform(int control)
         {
             switch ((ControlType)control)
@@ -179,6 +189,8 @@ namespace TiltBrush
             {
                 Xf = TrTransform.FromTransform(transform),
                 TangentMagnitude = TangentMagnitude,
+                ArriveSeconds = ArriveSeconds,
+                LeaveSeconds = ArriveSeconds.HasValue ? LeaveSeconds : null,
             };
         }
     }

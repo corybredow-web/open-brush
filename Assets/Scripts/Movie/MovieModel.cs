@@ -111,6 +111,18 @@ namespace TiltBrush.Movie
         }
     }
 
+    /// From `Seconds` of story time on, the layer is shown or hidden ("show now" / "hide
+    /// now"): the ball hidden in the glove, appearing in the hand, gone after the window.
+    [Serializable]
+    public class LayerAppearance
+    {
+        public int Layer;
+        public double Seconds;
+        public bool Visible;
+
+        public LayerAppearance Clone() => (LayerAppearance)MemberwiseClone();
+    }
+
     [Serializable]
     public class MovieModel
     {
@@ -119,8 +131,32 @@ namespace TiltBrush.Movie
         public int Version = CurrentVersion;
         public List<MovieSet> Sets = new List<MovieSet>();
         public List<MovieShot> Shots = new List<MovieShot>();
+        public List<LayerAppearance> Appearances = new List<LayerAppearance>();
 
-        public bool IsEmpty => Sets.Count == 0 && Shots.Count == 0;
+        public bool IsEmpty => Sets.Count == 0 && Shots.Count == 0 && Appearances.Count == 0;
+
+        /// Shows or hides a layer from `seconds` on, replacing a key at the same time.
+        public void SetAppearance(int layer, double seconds, bool visible)
+        {
+            Appearances.RemoveAll(a => a.Layer == layer && Math.Abs(a.Seconds - seconds) < 1e-6);
+            Appearances.Add(new LayerAppearance { Layer = layer, Seconds = seconds, Visible = visible });
+        }
+
+        /// Whether the layer's hide/show keys make it visible at `seconds`; null when it has no
+        /// key at or before then (it is left as the sets and shots have it).
+        public bool? AppearanceAt(int layer, double seconds)
+        {
+            LayerAppearance latest = null;
+            foreach (var a in Appearances)
+            {
+                if (a.Layer == layer && a.Seconds <= seconds + 1e-9 &&
+                    (latest == null || a.Seconds >= latest.Seconds))
+                {
+                    latest = a;
+                }
+            }
+            return latest?.Visible;
+        }
 
         public MovieSet FindSet(int id) => Sets.FirstOrDefault(s => s.Id == id);
         public MovieShot FindShot(int id) => Shots.FirstOrDefault(s => s.Id == id);
@@ -206,6 +242,16 @@ namespace TiltBrush.Movie
                 var s = set.Clone();
                 s.Layers = MapAll(set.Layers, layerMap);
                 result.Sets.Add(s);
+            }
+            foreach (var a in Appearances ?? new List<LayerAppearance>())
+            {
+                int? layer = layerMap(a.Layer);
+                if (layer.HasValue)
+                {
+                    var c = a.Clone();
+                    c.Layer = layer.Value;
+                    result.Appearances.Add(c);
+                }
             }
             var setIds = new HashSet<int>(result.Sets.Select(s => s.Id));
             foreach (var shot in Shots)

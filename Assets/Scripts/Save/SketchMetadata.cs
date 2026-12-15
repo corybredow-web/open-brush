@@ -613,6 +613,11 @@ namespace TiltBrush
     {
         public TrTransform Xf;
         public float TangentMagnitude;
+        // Animation paths: story time (seconds) the object arrives at / leaves this anchor.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public double? ArriveSeconds;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public double? LeaveSeconds;
     }
 
     [Serializable]

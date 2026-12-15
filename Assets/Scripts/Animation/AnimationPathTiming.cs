@@ -15,6 +15,7 @@
 // Movie-making and animation video export features by Cory Bredow and Claude.
 
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace TiltBrush.FrameAnimation
@@ -30,7 +31,53 @@ namespace TiltBrush.FrameAnimation
         // speed knots show up immediately without any change tracking.
         private static readonly Dictionary<CameraPath, PathSpeedTiming> s_FrameCache =
             new Dictionary<CameraPath, PathSpeedTiming>();
+        private static readonly Dictionary<CameraPath, TimedPathMotion> s_TimedCache =
+            new Dictionary<CameraPath, TimedPathMotion>();
         private static int s_CacheFrame = -1;
+
+        public static bool HasTimedAnchors(CameraPath path) =>
+            path.PositionKnots != null && path.PositionKnots.Any(k => k != null && k.IsTimed);
+
+        /// Path parameter at `storySeconds` for a path with timed anchors (see
+        /// TimedPathMotion); its untimed ends take the clip's start and end times.
+        public static float GetTimedPathT(CameraPath path, double storySeconds,
+                                          double clipStartSeconds, double clipEndSeconds)
+        {
+            int lastKnot = path.NumPositionKnots - 1;
+            if (lastKnot <= 0)
+            {
+                return 0;
+            }
+            RefreshCacheFrame();
+            if (!s_TimedCache.TryGetValue(path, out var motion))
+            {
+                Sample(path, lastKnot, out var t, out var distance, out var speed);
+                var keys = new List<PathTimeKey>();
+                for (int i = 0; i <= lastKnot; i++)
+                {
+                    var knot = path.PositionKnots[i];
+                    if (knot != null && knot.ArriveSeconds.HasValue)
+                    {
+                        double arrive = knot.ArriveSeconds.Value;
+                        keys.Add(new PathTimeKey(i, arrive, knot.LeaveSeconds ?? arrive));
+                    }
+                }
+                motion = TimedPathMotion.Build(t, distance, speed, CameraPathSpeedKnot.kMinSpeed,
+                    keys, clipStartSeconds, clipEndSeconds);
+                s_TimedCache[path] = motion;
+            }
+            return (float)motion.PathTAt(storySeconds);
+        }
+
+        private static void RefreshCacheFrame()
+        {
+            if (s_CacheFrame != Time.frameCount)
+            {
+                s_FrameCache.Clear();
+                s_TimedCache.Clear();
+                s_CacheFrame = Time.frameCount;
+            }
+        }
 
         /// Path parameter for `progress` through the clip (0 = start, 1 = end).
         /// Without speed knots this is the original behaviour: equal time per segment.
@@ -64,20 +111,24 @@ namespace TiltBrush.FrameAnimation
 
         private static PathSpeedTiming GetTiming(CameraPath path, int lastKnot)
         {
-            if (s_CacheFrame != Time.frameCount)
-            {
-                s_FrameCache.Clear();
-                s_CacheFrame = Time.frameCount;
-            }
+            RefreshCacheFrame();
             if (s_FrameCache.TryGetValue(path, out var cached))
             {
                 return cached;
             }
+            Sample(path, lastKnot, out var t, out var distance, out var speed);
+            var timing = PathSpeedTiming.Build(t, distance, speed, CameraPathSpeedKnot.kMinSpeed);
+            s_FrameCache[path] = timing;
+            return timing;
+        }
 
+        private static void Sample(CameraPath path, int lastKnot, out List<double> t,
+                                   out List<double> distance, out List<double> speed)
+        {
             int count = lastKnot * kSamplesPerSegment + 1;
-            var t = new List<double>(count);
-            var distance = new List<double>(count);
-            var speed = new List<double>(count);
+            t = new List<double>(count);
+            distance = new List<double>(count);
+            speed = new List<double>(count);
             Vector3 previous = Vector3.zero;
             double travelled = 0;
             for (int i = 0; i < count; i++)
@@ -94,9 +145,6 @@ namespace TiltBrush.FrameAnimation
                 distance.Add(travelled);
                 speed.Add(path.GetSpeed(pathT));
             }
-            var timing = PathSpeedTiming.Build(t, distance, speed, CameraPathSpeedKnot.kMinSpeed);
-            s_FrameCache[path] = timing;
-            return timing;
         }
     }
 }

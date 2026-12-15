@@ -85,11 +85,16 @@ namespace TiltBrush
                     HideLayers = s.HideLayers.Select(mm.LayerIndexForKey).Where(i => i >= 0).ToArray(),
                     ShowLayers = s.ShowLayers.Select(mm.LayerIndexForKey).Where(i => i >= 0).ToArray(),
                 });
+                var appearances = MovieModel.Appearances
+                    .Select(a => new { Layer = mm.LayerIndexForKey(a.Layer), a.Seconds, a.Visible })
+                    .Where(a => a.Layer >= 0)
+                    .OrderBy(a => a.Layer).ThenBy(a => a.Seconds);
                 return JsonConvert.SerializeObject(new
                 {
                     TotalSeconds = MovieModel.TotalSeconds,
                     Sets = sets,
                     Shots = shots,
+                    HideShowKeys = appearances,
                 });
             });
         }
@@ -241,6 +246,203 @@ namespace TiltBrush
                 var set = MovieModel.AddSet(string.IsNullOrEmpty(setName) ? layer.name : setName);
                 set.Layers.Add(key.Value);
                 return MovieEdited(set.Id.ToString());
+            });
+        }
+
+        // ---- Timing objects: timed anchors, start/stop, holds, hide/show ----
+        // Times are story seconds. "now" commands use the playhead (see movie.seek).
+
+        private static double PlayheadSeconds =>
+            App.Scene.animationUI_manager?.StorySeconds ?? 0;
+
+        /// The animation path on a layer's clip under the playhead.
+        private static CameraPath RequireLayerPath(int layer)
+        {
+            var anim = App.Scene.animationUI_manager;
+            int track = MovieManager.Instance.TrackIndexForLayerKey(RequireLayerKey(layer));
+            int frame = anim.FrameOn;
+            CameraPathWidget widget = track >= 0 && frame < anim.Timeline[track].Frames.Count
+                ? anim.Timeline[track].Frames[frame].AnimatedPath : null;
+            if (widget == null || widget.Path.NumPositionKnots == 0)
+            {
+                throw new System.ArgumentException(
+                    $"Layer {layer} has no animation path at the playhead");
+            }
+            return widget.Path;
+        }
+
+        private static CameraPathPositionKnot RequireAnchor(int layer, int anchor)
+        {
+            var path = RequireLayerPath(layer);
+            if (anchor < 0 || anchor >= path.NumPositionKnots)
+            {
+                throw new System.ArgumentException(
+                    $"Anchor {anchor} not found: the path has anchors 0 to {path.NumPositionKnots - 1}");
+            }
+            return path.PositionKnots[anchor];
+        }
+
+        [ApiEndpoint("movie.seek", "Moves the playhead to a story time in seconds (frame-exact)", "3.4")]
+        public static string MovieSeek(float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                App.Scene.animationUI_manager.SeekStorySeconds(Mathf.Max(0, seconds));
+                return PlayheadSeconds.ToString("0.###");
+            });
+        }
+
+        [ApiEndpoint("movie.time", "The playhead's story time in seconds")]
+        public static string MovieTime()
+        {
+            return PlayheadSeconds.ToString("0.###");
+        }
+
+        [ApiEndpoint("movie.path.anchors",
+            "Lists the anchors of a layer's animation path with their times, as JSON", "3")]
+        public static string MoviePathAnchors(int layer)
+        {
+            return MovieCommand(() =>
+            {
+                var path = RequireLayerPath(layer);
+                return JsonConvert.SerializeObject(path.PositionKnots.Select((k, i) => new
+                {
+                    Anchor = i,
+                    Arrive = k.ArriveSeconds,
+                    Leave = k.LeaveSeconds,
+                }));
+            });
+        }
+
+        [ApiEndpoint("movie.path.time",
+            "The object reaches this anchor at a story time; speed to and from it is calculated",
+            "3,2,1.5")]
+        public static string MoviePathTime(int layer, int anchor, float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                var knot = RequireAnchor(layer, anchor);
+                knot.ArriveSeconds = seconds;
+                if (knot.LeaveSeconds.HasValue && knot.LeaveSeconds.Value < seconds)
+                {
+                    knot.LeaveSeconds = null;
+                }
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.path.timenow",
+            "The object reaches this anchor at the playhead's time", "3,2")]
+        public static string MoviePathTimeNow(int layer, int anchor)
+        {
+            return MoviePathTime(layer, anchor, (float)PlayheadSeconds);
+        }
+
+        [ApiEndpoint("movie.path.hold",
+            "The object waits at this anchor from one story time to another", "3,0,0,1")]
+        public static string MoviePathHold(int layer, int anchor, float arriveSeconds, float leaveSeconds)
+        {
+            return MovieCommand(() =>
+            {
+                var knot = RequireAnchor(layer, anchor);
+                knot.ArriveSeconds = arriveSeconds;
+                knot.LeaveSeconds = Mathf.Max(arriveSeconds, leaveSeconds);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.path.cleartime",
+            "Removes an anchor's time (its timing is worked out from the anchors around it)", "3,2")]
+        public static string MoviePathClearTime(int layer, int anchor)
+        {
+            return MovieCommand(() =>
+            {
+                var knot = RequireAnchor(layer, anchor);
+                knot.ArriveSeconds = null;
+                knot.LeaveSeconds = null;
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.path.start",
+            "Start now: the object waits at its first anchor and sets off at this story time", "3,1")]
+        public static string MoviePathStart(int layer, float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                var knot = RequireAnchor(layer, 0);
+                if (!knot.ArriveSeconds.HasValue || knot.ArriveSeconds.Value > seconds)
+                {
+                    knot.ArriveSeconds = seconds;
+                }
+                knot.LeaveSeconds = seconds;
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.path.startnow", "Start now, at the playhead's time", "3")]
+        public static string MoviePathStartNow(int layer)
+        {
+            return MoviePathStart(layer, (float)PlayheadSeconds);
+        }
+
+        [ApiEndpoint("movie.path.stop",
+            "Stop now: the object reaches its last anchor at this story time and stays there", "3,7.25")]
+        public static string MoviePathStop(int layer, float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                var path = RequireLayerPath(layer);
+                return MoviePathTime(layer, path.NumPositionKnots - 1, seconds);
+            });
+        }
+
+        [ApiEndpoint("movie.path.stopnow", "Stop now, at the playhead's time", "3")]
+        public static string MoviePathStopNow(int layer)
+        {
+            return MoviePathStop(layer, (float)PlayheadSeconds);
+        }
+
+        [ApiEndpoint("movie.layer.hide", "Hides a layer from a story time on", "3,0")]
+        public static string MovieLayerHide(int layer, float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                MovieModel.SetAppearance(RequireLayerKey(layer), seconds, visible: false);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.layer.show", "Shows a layer from a story time on", "3,1")]
+        public static string MovieLayerShow(int layer, float seconds)
+        {
+            return MovieCommand(() =>
+            {
+                MovieModel.SetAppearance(RequireLayerKey(layer), seconds, visible: true);
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.layer.hidenow", "Hides a layer from the playhead's time on", "3")]
+        public static string MovieLayerHideNow(int layer)
+        {
+            return MovieLayerHide(layer, (float)PlayheadSeconds);
+        }
+
+        [ApiEndpoint("movie.layer.shownow", "Shows a layer from the playhead's time on", "3")]
+        public static string MovieLayerShowNow(int layer)
+        {
+            return MovieLayerShow(layer, (float)PlayheadSeconds);
+        }
+
+        [ApiEndpoint("movie.layer.clearkeys", "Removes a layer's hide/show keys", "3")]
+        public static string MovieLayerClearKeys(int layer)
+        {
+            return MovieCommand(() =>
+            {
+                int key = RequireLayerKey(layer);
+                MovieModel.Appearances.RemoveAll(a => a.Layer == key);
+                return MovieEdited("ok");
             });
         }
 

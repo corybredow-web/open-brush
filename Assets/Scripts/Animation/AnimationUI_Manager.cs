@@ -3997,6 +3997,35 @@ namespace TiltBrush.FrameAnimation
                 : 0;
         }
 
+        /// Story time at the playhead, in seconds (fractional while playing).
+        public double StorySeconds => m_FrameOn / (double)Mathf.Max(1, m_Fps);
+
+        /// Moves the playhead to an exact story time (between frames too), updating drawings and
+        /// animated layer positions, for setting timed anchors and hide/show keys precisely.
+        public void SeekStorySeconds(double seconds)
+        {
+            int timelineLength = GetTimelineLength();
+            if (timelineLength <= 0) return;
+            m_FrameOn = Mathf.Clamp((float)(seconds * Mathf.Max(1, m_Fps)), 0, timelineLength - 0.0001f);
+            FocusFrame(FrameOn);
+            UpdateLayerTransforms();
+            UpdateTimelineSlider();
+        }
+
+        /// Start and end of the clip under the playhead on this track, in story seconds.
+        public (double start, double end) GetClipSeconds(Track trackOn)
+        {
+            EnsureSparseTimeline();
+            int trackIndex = Timeline.FindIndex(track => track.Id == trackOn.Id);
+            double fps = Mathf.Max(1, m_Fps);
+            if (trackIndex < 0 ||
+                !m_SparseTimeline.TryResolve(trackIndex, FrameOn, out AnimationTimelineModel.Span span))
+            {
+                return (0, 0);
+            }
+            return (span.StartFrame / fps, (span.StartFrame + span.Duration) / fps);
+        }
+
         public float GetSmoothAnimationTime(Track trackOn)
         {
             EnsureSparseTimeline();
@@ -4041,10 +4070,21 @@ namespace TiltBrush.FrameAnimation
                 }
                 if (animatedPath != null)
                 {
-                    // Honours speed knots on the path (fitted to the clip), like camera paths.
-                    float canvasTime = AnimationPathTiming.GetPathT(
-                        Timeline[t].Frames[frameInt].AnimatedPath.Path,
-                        GetSmoothAnimationTime(Timeline[t]));
+                    // Timed anchors pin when the object is where; otherwise the path is fitted
+                    // to the clip. Either way speed knots shape the motion, like camera paths.
+                    CameraPath motionPath = Timeline[t].Frames[frameInt].AnimatedPath.Path;
+                    float canvasTime;
+                    if (AnimationPathTiming.HasTimedAnchors(motionPath))
+                    {
+                        var (clipStart, clipEnd) = GetClipSeconds(Timeline[t]);
+                        canvasTime = AnimationPathTiming.GetTimedPathT(
+                            motionPath, StorySeconds, clipStart, clipEnd);
+                    }
+                    else
+                    {
+                        canvasTime = AnimationPathTiming.GetPathT(
+                            motionPath, GetSmoothAnimationTime(Timeline[t]));
+                    }
                     PathT pathTime = new TiltBrush.PathT(canvasTime);
                     PathT pathStart = new TiltBrush.PathT(0);
                     TrTransform pathPosition = TrTransform.FromTransform(Timeline[t].Frames[frameInt].AnimatedPath.gameObject.transform);
