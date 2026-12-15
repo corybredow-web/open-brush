@@ -46,6 +46,7 @@
   <button class="primary" id="play">▶ Play</button>
   <label class="muted">from <input id="playFrom" type="number" step="0.01" min="0" value="0"> s</label>
   <select id="playMarker"><option value="">or from marker…</option></select>
+  <button id="cut" title="While playing: the current shot ends now and the next starts (key: C)">✂ Cut here</button>
   <button id="stop">■ Stop</button>
   <button id="render">● Render video</button>
   <label class="muted">Playhead <input id="seek" type="number" step="0.01" min="0"> s</label>
@@ -241,6 +242,13 @@ const $ = id => document.getElementById(id);
 $("play").onclick = () => cmd("movie.play", num("playFrom") || 0);
 $("playMarker").onchange = e => { if (e.target.value) cmd("movie.play", +e.target.value); e.target.blur(); };
 $("stop").onclick = () => cmd("movie.stop");
+$("cut").onclick = () => cmd("movie.cut");
+// Keyboard while playing: C = cut here, M = mark now (not while typing).
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "c" || e.key === "C") cmd("movie.cut");
+  else if (e.key === "m" || e.key === "M") cmd("movie.mark", " ");
+});
 $("render").onclick = () => cmd("movie.render");
 $("seek").onchange = () => { const v = num("seek"); if (v !== null) cmd("movie.seek", v); };
 $("soundtrack").onchange = e => { cmd("movie.soundtrack", e.target.value); e.target.blur(); };

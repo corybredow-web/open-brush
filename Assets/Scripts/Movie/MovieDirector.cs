@@ -174,6 +174,44 @@ namespace TiltBrush.Movie
             return true;
         }
 
+        /// Picks up edits made while previewing (from the editor page, or Cut Here): the shot
+        /// list is re-read and the current moment re-applied at the same movie time.
+        public void RefreshFromModel()
+        {
+            if (m_Mode != Mode.Preview || m_Timeline == null)
+            {
+                return;
+            }
+            var anim = Animation;
+            var model = MovieManager.Instance.Model;
+            if (anim == null || model.Shots.Count == 0)
+            {
+                Stop();
+                return;
+            }
+            m_Timeline = new MovieTimeline(model, Mathf.Max(1, anim.FramesPerSecond));
+            m_LastShotIndex = -1;
+            ApplyAt(System.Math.Min(CurrentSeconds, TotalSeconds));
+        }
+
+        /// Cut Here: while previewing, the current shot ends at this moment, so the next shot
+        /// starts now. Returns the shot's new length, or null when not previewing a shot.
+        public double? CutHere()
+        {
+            if (m_Mode != Mode.Preview || !CurrentMoment.HasShot)
+            {
+                return null;
+            }
+            MovieShot shot = MovieManager.Instance.Model.FindShot(CurrentMoment.Shot.Id);
+            if (shot == null)
+            {
+                return null;
+            }
+            shot.DurationSeconds = System.Math.Max(0.01, CurrentMoment.ShotSeconds);
+            MovieManager.Instance.MarkEdited(); // Refreshes the playing timeline.
+            return shot.DurationSeconds;
+        }
+
         /// Stops preview or rendering and restores layer visibility and animation. A video
         /// render that is stopped early keeps what was captured so far.
         public void Stop()

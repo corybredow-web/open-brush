@@ -46,6 +46,11 @@ namespace TiltBrush.Movie
         public void MarkEdited()
         {
             SketchMemoryScript.m_Instance?.MarkUnrecordedChange();
+            if (MovieDirector.IsActive)
+            {
+                // Edits show up immediately in a playing preview.
+                MovieDirector.Instance.RefreshFromModel();
+            }
             NotifyChanged();
         }
 

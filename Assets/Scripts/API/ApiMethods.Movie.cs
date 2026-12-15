@@ -785,6 +785,14 @@ namespace TiltBrush
             });
         }
 
+        [ApiEndpoint("movie.cut",
+            "While the movie plays: the current shot ends now and the next one starts (cut on the beat)")]
+        public static string MovieCut()
+        {
+            double? length = MovieDirector.IsActive ? MovieDirector.Instance.CutHere() : null;
+            return length.HasValue ? $"{length.Value:0.###}" : "error: play the movie first";
+        }
+
         [ApiEndpoint("movie.stop", "Stops movie playback or rendering")]
         public static string MovieStop()
         {

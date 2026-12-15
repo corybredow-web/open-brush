@@ -31,6 +31,7 @@ namespace TiltBrush.Movie
             Mark = 4,
             PlayMovie = 5,
             RenderMovie = 6,
+            CutHere = 7,
         }
 
         [SerializeField] private Action m_Action;
@@ -84,6 +85,14 @@ namespace TiltBrush.Movie
                         Tell("Add shots to the movie first");
                     }
                     break;
+                case Action.CutHere:
+                {
+                    double? length = MovieDirector.IsActive ? MovieDirector.Instance.CutHere() : null;
+                    Tell(length.HasValue
+                        ? $"Cut: shot is now {length.Value:0.00}s"
+                        : "Play the movie, then press Cut Here on the beat");
+                    break;
+                }
                 case Action.RenderMovie:
                     if (!MovieDirector.Instance.RenderVideo())
                     {
