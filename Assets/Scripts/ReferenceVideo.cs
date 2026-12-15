@@ -481,6 +481,13 @@ namespace TiltBrush
         /// are always ready.
         internal bool StepToCaptureTime(double seconds)
         {
+            if (!m_CaptureConsidered && m_VideoPlayer != null && !m_VideoPlayer.isPrepared &&
+                Error == null)
+            {
+                // Still loading (for example, a sketch reloaded for an offline render): wait,
+                // so the first captured frames already show the video.
+                return false;
+            }
             if (!m_CaptureStepping || m_VideoPlayer == null)
             {
                 return true;
