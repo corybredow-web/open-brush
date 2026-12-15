@@ -198,7 +198,13 @@ namespace TiltBrush
 
             if (stillFrameCapture)
             {
-                return StartStillFrameSequenceCapture(filePath, recorder, usdPathSerializer, offlineRender);
+                bool started = StartStillFrameSequenceCapture(filePath, recorder, usdPathSerializer, offlineRender);
+                if (started)
+                {
+                    // Play animated layers from frame 0, in step with the captured frames.
+                    FrameAnimation.AnimationCaptureClock.BeginGameTime();
+                }
+                return started;
             }
 
 #if UNITY_EDITOR_LINUX || (!UNITY_EDITOR && UNITY_STANDALONE_LINUX)
@@ -279,6 +285,8 @@ namespace TiltBrush
                 }
             }
 
+            // Play animated layers from frame 0, in step with the captured frames.
+            FrameAnimation.AnimationCaptureClock.BeginGameTime();
             return true;
         }
 
@@ -416,6 +424,7 @@ namespace TiltBrush
             m_UsdPathSerializer = null;
             m_RecordingStopwatch = null;
 
+            FrameAnimation.AnimationCaptureClock.End();
             App.Switchboard.TriggerVideoRecordingStopped();
         }
 

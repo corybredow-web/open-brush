@@ -44,6 +44,10 @@ namespace TiltBrush.FrameAnimation
         int m_previousTrackScrollOffset = 0;
 
         bool m_Playing;
+        // True while playback is being driven by a video/360 capture (AnimationCaptureClock).
+        bool m_PlayingForCapture;
+        float m_FrameOnBeforeCapture;
+        bool m_WasPlayingBeforeCapture;
         bool m_Scrolling;
         int m_PreviousShowingFrame = -1;
         int m_PreviousCanvasBatches;
@@ -4062,26 +4066,77 @@ namespace TiltBrush.FrameAnimation
                 m_PreviousCanvasBatches = currentBatchPools;
             }
 
-            if (m_Playing)
+            if (AnimationCaptureClock.IsActive || m_PlayingForCapture)
+            {
+                ApplyCaptureTimeNow();
+            }
+            else if (m_Playing)
             {
                 m_Time = DateTimeOffset.Now.ToUnixTimeMilliseconds();
                 m_Current = m_Time - m_Start;
-                m_FrameOn = m_Current / (1000f / m_Fps);
-
-                m_FrameOn %= GetTimelineLength();
-                if (AnimationSetDiff.ShouldApplyFrame(m_PreviousShowingFrame, FrameOn))
-                {
-                    FocusFrame(
-                        FrameOn, forceFullVisibilityRefresh: false, playbackUpdate: true);
-                }
-
-                // Update layer animation transforms
-                UpdateLayerTransforms();
-                m_PlaybackProxies?.SynchronizeVisibleTransforms();
+                ApplyPlaybackFrame(m_Current / (1000f / m_Fps));
             }
 
             m_PerformanceStats.UpdateAndMaybeLog();
             Profiler.EndSample();
+        }
+
+        /// Show the given (fractional) frame of the looping timeline and update animated
+        /// layer transforms. The fraction drives smooth motion along animation paths.
+        private void ApplyPlaybackFrame(float frameOn)
+        {
+            int timelineLength = GetTimelineLength();
+            if (timelineLength <= 0) return;
+
+            m_FrameOn = frameOn % timelineLength;
+            if (AnimationSetDiff.ShouldApplyFrame(m_PreviousShowingFrame, FrameOn))
+            {
+                FocusFrame(
+                    FrameOn, forceFullVisibilityRefresh: false, playbackUpdate: true);
+            }
+
+            // Update layer animation transforms
+            UpdateLayerTransforms();
+            m_PlaybackProxies?.SynchronizeVisibleTransforms();
+        }
+
+        /// Sync playback to AnimationCaptureClock while a video or 360 capture is running.
+        /// Starts playback from frame 0 when a capture begins and restores the editing state
+        /// when it ends. Renderers that step frames themselves call this right before
+        /// rendering so the frame they capture is up to date.
+        public void ApplyCaptureTimeNow()
+        {
+            if (!AnimationCaptureClock.IsActive)
+            {
+                if (m_PlayingForCapture)
+                {
+                    m_PlayingForCapture = false;
+                    if (m_WasPlayingBeforeCapture)
+                    {
+                        // Carry on with ordinary wall-clock playback.
+                        m_Start = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+                    }
+                    else
+                    {
+                        StopAnimation();
+                        m_FrameOn = m_FrameOnBeforeCapture;
+                        FocusFrame(FrameOn);
+                    }
+                }
+                return;
+            }
+
+            if (GetTimelineLength() <= 0) return;
+
+            if (!m_PlayingForCapture)
+            {
+                m_PlayingForCapture = true;
+                m_FrameOnBeforeCapture = m_FrameOn;
+                m_WasPlayingBeforeCapture = m_Playing;
+                if (!m_Playing) StartAnimation();
+            }
+
+            ApplyPlaybackFrame((float)(AnimationCaptureClock.Seconds * m_Fps));
         }
     }
 } // namespace TiltBrush.FrameAnimation

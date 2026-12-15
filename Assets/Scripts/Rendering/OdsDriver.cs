@@ -220,6 +220,7 @@ namespace TiltBrush
                     return;
 
                 }
+                FrameAnimation.AnimationCaptureClock.End();
                 gameObject.SetActive(false);
                 return;
             }
@@ -299,6 +300,10 @@ namespace TiltBrush
             viewerXform.position = transform.position;
             viewerXform.rotation = transform.rotation;
             viewerXform.localScale = transform.localScale;
+
+            // Step animated layers to this frame's time so the 360 video shows them moving.
+            FrameAnimation.AnimationCaptureClock.SetExplicit(m_odsCamera.FrameCount / (double)m_fps);
+            App.Scene.animationUI_manager?.ApplyCaptureTimeNow();
 
             m_renderTimer.Reset();
             m_renderTimer.Start();
