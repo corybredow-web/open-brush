@@ -87,6 +87,12 @@ namespace TiltBrush.Movie
         /// Camera path key, for ShotCameraKind.Path.
         public int CameraPath = -1;
 
+        /// Layer the camera rides along with, or -1: the shot's camera (fixed or path) moves
+        /// with that layer's animation, so a path drawn around the ball circles it in flight.
+        public int FollowLayer = -1;
+        /// While following, keep the camera turned toward the followed layer.
+        public bool LookAtFollowed;
+
         /// Sets on screen during this shot. Layers of other sets are hidden; layers that
         /// belong to no set are left alone.
         public List<int> Sets = new List<int>();
@@ -311,6 +317,14 @@ namespace TiltBrush.Movie
                 if (s.FixedPose == null)
                 {
                     s.FixedPose = new ShotPose();
+                }
+                if (shot.FollowLayer >= 0)
+                {
+                    s.FollowLayer = layerMap(shot.FollowLayer) ?? -1;
+                    if (s.FollowLayer < 0)
+                    {
+                        s.LookAtFollowed = false;
+                    }
                 }
                 result.Shots.Add(s);
             }

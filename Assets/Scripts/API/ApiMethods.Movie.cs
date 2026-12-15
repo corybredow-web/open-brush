@@ -651,6 +651,32 @@ namespace TiltBrush
             });
         }
 
+        [ApiEndpoint("movie.shot.follow",
+            "The shot's camera rides along with a layer's animation; add ',true' to keep it turned toward the layer",
+            "4,3,true")]
+        public static string MovieShotFollow(int shotId, int layer, bool lookAt = false)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                shot.FollowLayer = RequireLayerKey(layer);
+                shot.LookAtFollowed = lookAt;
+                return MovieEdited("ok");
+            });
+        }
+
+        [ApiEndpoint("movie.shot.unfollow", "The shot's camera stops following a layer", "4")]
+        public static string MovieShotUnfollow(int shotId)
+        {
+            return MovieCommand(() =>
+            {
+                var shot = RequireShot(shotId);
+                shot.FollowLayer = -1;
+                shot.LookAtFollowed = false;
+                return MovieEdited("ok");
+            });
+        }
+
         [ApiEndpoint("movie.shot.camera.fov",
             "Field of view in degrees for a fixed camera (0 = keep the camera's setting)", "1,40")]
         public static string MovieShotCameraFov(int shotId, float degrees)

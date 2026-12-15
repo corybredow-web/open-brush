@@ -4000,6 +4000,25 @@ namespace TiltBrush.FrameAnimation
         /// Story time at the playhead, in seconds (fractional while playing).
         public double StorySeconds => m_FrameOn / (double)Mathf.Max(1, m_Fps);
 
+        /// How far a track's animation path has currently moved its layer, in scene space
+        /// (identity when it is not being moved). Used by cameras that ride along with it.
+        public bool TryGetAnimatedMotion(int trackIndex, out TrTransform motion)
+        {
+            motion = TrTransform.identity;
+            int frame = FrameOn;
+            if (Timeline == null || trackIndex < 0 || trackIndex >= Timeline.Count ||
+                frame < 0 || frame >= Timeline[trackIndex].Frames.Count)
+            {
+                return false;
+            }
+            CanvasScript canvas = Timeline[trackIndex].Frames[frame].Canvas;
+            if (canvas != null && m_AnimatedCanvasPoses.TryGetValue(canvas, out var pose))
+            {
+                motion = pose.appliedPose * pose.basePose.inverse;
+            }
+            return true;
+        }
+
         /// Moves the playhead to an exact story time (between frames too), updating drawings and
         /// animated layer positions, for setting timed anchors and hide/show keys precisely.
         public void SeekStorySeconds(double seconds)

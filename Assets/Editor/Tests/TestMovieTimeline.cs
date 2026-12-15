@@ -307,5 +307,21 @@ namespace TiltBrush.Tests
             Assert.AreEqual(50, saved.Appearances[0].Layer);
             Assert.AreEqual(5, m.Appearances[0].Layer);
         }
+
+        [Test]
+        public void RemapKeepsOrDropsTheFollowedLayer()
+        {
+            var m = ErrandMovie();
+            m.Shots[0].FollowLayer = Cat1;
+            m.Shots[0].LookAtFollowed = true;
+            m.Shots[1].FollowLayer = Cat2; // deleted below
+            m.Shots[1].LookAtFollowed = true;
+            var saved = m.Remap(l => l == Cat2 ? (int?)null : l + 100, c => c);
+            Assert.AreEqual(Cat1 + 100, saved.Shots[0].FollowLayer);
+            Assert.IsTrue(saved.Shots[0].LookAtFollowed);
+            Assert.AreEqual(-1, saved.Shots[1].FollowLayer);
+            Assert.IsFalse(saved.Shots[1].LookAtFollowed);
+            Assert.AreEqual(-1, saved.Shots[2].FollowLayer);
+        }
     }
 }

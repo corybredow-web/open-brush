@@ -170,6 +170,7 @@ namespace TiltBrush.Movie
             }
             storySeconds = CurrentMoment.StorySeconds;
             GetCameraPose(CurrentMoment, out position, out rotation, out _);
+            ApplyFollow(CurrentMoment.Shot, ref position, ref rotation);
             return true;
         }
 
@@ -232,6 +233,7 @@ namespace TiltBrush.Movie
             m_OriginalVisibility.Clear();
             m_LastShotIndex = -1;
             m_ShotLayers = null;
+            m_LayerCentres.Clear();
             m_Timeline = null;
             Rig?.SetMovieControl(false);
             if (!VideoRecorderUtils.IsCapturing)
@@ -329,6 +331,7 @@ namespace TiltBrush.Movie
                 if (rig != null)
                 {
                     GetCameraPose(moment, out Vector3 position, out Quaternion rotation, out float? fov);
+                    ApplyFollow(moment.Shot, ref position, ref rotation);
                     rig.SetMovieCameraPose(position, rotation);
                     if (fov.HasValue)
                     {
@@ -403,6 +406,48 @@ namespace TiltBrush.Movie
             TrTransform world = App.Scene.Pose * ToTrTransform(shot.FixedPose);
             position = world.translation;
             rotation = world.rotation;
+        }
+
+        // Followed layers' content centres, in their own canvas space; measured once per movie.
+        private readonly Dictionary<CanvasScript, Vector3> m_LayerCentres =
+            new Dictionary<CanvasScript, Vector3>();
+
+        /// Rides the camera along with the shot's followed layer, and turns it toward the layer
+        /// if asked. The layer's animation has already been applied for this frame.
+        private void ApplyFollow(MovieShot shot, ref Vector3 position, ref Quaternion rotation)
+        {
+            var anim = Animation;
+            if (shot.FollowLayer < 0 || anim == null)
+            {
+                return;
+            }
+            int track = MovieManager.Instance.TrackIndexForLayerKey(shot.FollowLayer);
+            if (!anim.TryGetAnimatedMotion(track, out TrTransform motion))
+            {
+                return;
+            }
+            TrTransform scene = App.Scene.Pose;
+            TrTransform camera = scene * (motion * (scene.inverse * TrTransform.TR(position, rotation)));
+            position = camera.translation;
+            rotation = camera.rotation;
+
+            if (shot.LookAtFollowed)
+            {
+                CanvasScript canvas = anim.GetTimelineCanvas(track, anim.FrameOn);
+                if (canvas != null)
+                {
+                    if (!m_LayerCentres.TryGetValue(canvas, out Vector3 centre))
+                    {
+                        centre = canvas.GetCanvasBoundingBox(includeWidgets: true).center;
+                        m_LayerCentres[canvas] = centre;
+                    }
+                    Vector3 direction = canvas.Pose.MultiplyPoint(centre) - position;
+                    if (direction.sqrMagnitude > 1e-10f)
+                    {
+                        rotation = Quaternion.LookRotation(direction.normalized, scene.rotation * Vector3.up);
+                    }
+                }
+            }
         }
 
         public static TrTransform ToTrTransform(ShotPose pose)
