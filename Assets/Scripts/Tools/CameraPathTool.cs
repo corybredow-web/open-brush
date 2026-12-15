@@ -31,7 +31,12 @@ namespace TiltBrush
             DrawPath = 6,
             AddAnimationPositionKnot,
             AddAnimationRotationKnot,
+            // Appended: prefab buttons store these values, so never insert above.
+            DrawAnimationPath,
         }
+
+        // Both draw modes share the freehand drawing input; they differ in what is created.
+        private bool IsDrawMode(Mode mode) => mode == Mode.DrawPath || mode == Mode.DrawAnimationPath;
 
         public enum ExtendPathType
         {
@@ -141,7 +146,7 @@ namespace TiltBrush
 
             // Path drawing has its own input handling; it doesn't interact with
             // existing paths or knots.
-            if (CurrentMode == Mode.DrawPath)
+            if (IsDrawMode(CurrentMode))
             {
                 UpdateDrawPathInput();
                 return;
@@ -434,9 +439,29 @@ namespace TiltBrush
                 AddDrawnSample(finalPos_RS);
             }
 
+            if (m_Mode == Mode.DrawAnimationPath &&
+                (App.Scene.animationUI_manager == null ||
+                 !App.Scene.animationUI_manager.CanAdoptAnimationPath()))
+            {
+                CancelPathDrawing();
+                OutputWindowScript.Error("Select a layer frame with a drawing to animate first.");
+                return;
+            }
+
             CameraPathWidget widget = CameraPathFromDrawing.CreateCameraPath(m_DrawnSamples);
             CancelPathDrawing();
-            if (widget != null)
+            if (widget != null && m_Mode == Mode.DrawAnimationPath)
+            {
+                // The drawn path moves the active layer's current clip; how fast it was drawn
+                // becomes its speed knots.
+                if (App.Scene.animationUI_manager == null ||
+                    !App.Scene.animationUI_manager.AdoptAnimationPath(widget))
+                {
+                    WidgetManager.m_Instance.DeleteCameraPath(widget);
+                    OutputWindowScript.Error("Select a layer frame with a drawing to animate first.");
+                }
+            }
+            else if (widget != null)
             {
                 WidgetManager.m_Instance.SetCurrentCameraPath(widget);
             }
@@ -488,7 +513,7 @@ namespace TiltBrush
 
             // In draw mode the cursor simply follows the controller; none of the
             // path projection or extension logic below applies.
-            if (CurrentMode == Mode.DrawPath)
+            if (IsDrawMode(CurrentMode))
             {
                 m_PositionKnot.transform.position = xf.position;
                 m_PositionKnot.transform.rotation = xf.rotation;
@@ -651,7 +676,7 @@ namespace TiltBrush
 
         void OnCameraPathModeChanged(Mode newMode)
         {
-            if (m_Mode == Mode.DrawPath && newMode != Mode.DrawPath)
+            if (IsDrawMode(m_Mode) && newMode != m_Mode)
             {
                 CancelPathDrawing();
             }
@@ -700,6 +725,7 @@ namespace TiltBrush
                     m_RotationKnot.SetActive(true);
                     break;
                 case Mode.DrawPath:
+                case Mode.DrawAnimationPath:
                     m_PositionKnot.SetActive(true);
                     break;
             }

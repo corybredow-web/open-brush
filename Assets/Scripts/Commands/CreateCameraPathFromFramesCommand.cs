@@ -34,8 +34,17 @@ namespace TiltBrush
 
         public override bool NeedsSave { get { return true; } }
 
+        // Set when undo detaches a drawn animation path from its timeline clip.
+        private (int, int)? m_AnimationPathLocation;
+
         protected override void OnUndo()
         {
+            if (m_Widget.Path.belongsToAnimation && App.Scene.animationUI_manager != null)
+            {
+                m_AnimationPathLocation =
+                    App.Scene.animationUI_manager.GetAnimationPathLocation(m_Widget.Path);
+                App.Scene.animationUI_manager.DetachAnimationPath(m_Widget);
+            }
             m_Widget.Hide();
             WidgetManager.m_Instance.RefreshPinAndUnpinLists();
             TiltMeterScript.m_Instance.AdjustMeterWithWidget(m_TiltMeterCost, up: false);
@@ -49,6 +58,13 @@ namespace TiltBrush
             {
                 m_Widget.gameObject.SetActive(true);
                 m_Widget.RestoreFromToss();
+                if (m_AnimationPathLocation.HasValue && m_AnimationPathLocation.Value.Item1 >= 0 &&
+                    App.Scene.animationUI_manager != null)
+                {
+                    var location = m_AnimationPathLocation.Value;
+                    App.Scene.animationUI_manager.AttachAnimationPath(m_Widget, location.Item1, location.Item2);
+                    m_AnimationPathLocation = null;
+                }
             }
             else
             {

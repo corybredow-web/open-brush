@@ -38,7 +38,9 @@ namespace TiltBrush
             base.UpdateVisuals();
 
             // Availability visuals.
-            if (m_Mode != CameraPathTool.Mode.AddAnimationPositionKnot)
+            // Starting a path (by anchor or by drawing) is always possible.
+            if (m_Mode != CameraPathTool.Mode.AddAnimationPositionKnot &&
+                m_Mode != CameraPathTool.Mode.DrawAnimationPath)
             {
 
                 bool wasAvailable = IsAvailable();

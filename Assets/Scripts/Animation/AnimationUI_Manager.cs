@@ -1742,6 +1742,26 @@ namespace TiltBrush.FrameAnimation
             return widget;
         }
 
+        /// Makes an existing path (for example, one drawn freehand) the animation path of the
+        /// active layer's current clip. Returns false if that frame has no drawing.
+        public bool CanAdoptAnimationPath()
+        {
+            var (track, frame) = GetCanvasLocation(App.Scene.ActiveCanvas);
+            return track >= 0 && GetFrameFilled(track, frame);
+        }
+
+        public bool AdoptAnimationPath(CameraPathWidget widget)
+        {
+            if (!CanAdoptAnimationPath()) return false;
+            var (track, frame) = GetCanvasLocation(App.Scene.ActiveCanvas);
+
+            widget.SetPathAnimation(true);
+            WidgetManager.m_Instance.SetCurrentCameraPath(widget);
+            AddAnimationPath(widget, track, frame);
+            ResetTimeline();
+            return true;
+        }
+
         public void AddAnimationPath(CameraPathWidget pathwidget, int trackNum, int frameNum)
         {
             CameraPathWidget previousPath = Timeline[trackNum].Frames[frameNum].AnimatedPath;
