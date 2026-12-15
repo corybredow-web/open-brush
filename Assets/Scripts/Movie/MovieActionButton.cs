@@ -32,6 +32,31 @@ namespace TiltBrush.Movie
             PlayMovie = 5,
             RenderMovie = 6,
             CutHere = 7,
+            // Movie panel
+            StopMovie = 9,
+            StandInCamera = 10,
+            PreviousShot = 11,
+            NextShot = 12,
+            NewShotHere = 13,
+            NewShotOnPath = 14,
+            CopyShot = 15,
+            DeleteShot = 16,
+            AimShotFromView = 17,
+            ShotShorter = 18,
+            ShotLonger = 19,
+            CutType = 20,
+            Follow = 21,
+            NewSetFromLayer = 22,
+            NextSet = 23,
+            AddLayerToSet = 24,
+            RemoveLayerFromSet = 25,
+            SetInShot = 26,
+            Take = 27,
+            PreviousMarker = 28,
+            NextMarker = 29,
+            NextSoundtrack = 30,
+            SoundtrackStartsNow = 31,
+            ShotInfo = 32,
         }
 
         [SerializeField] private Action m_Action;
@@ -43,10 +68,12 @@ namespace TiltBrush.Movie
 
         void Update()
         {
-            if (m_Action == Action.PlayMovie)
+            if (m_Action == Action.PlayMovie || m_Action == Action.StandInCamera)
             {
-                bool playing = MovieDirector.IsActive &&
-                    MovieDirector.Instance.CurrentMode == MovieDirector.Mode.Preview;
+                bool playing = m_Action == Action.PlayMovie
+                    ? MovieDirector.IsActive && MovieDirector.Instance.CurrentMode == MovieDirector.Mode.Preview &&
+                      !MovieDirector.Instance.IsPaused
+                    : MovieDirector.IsActive && MovieDirector.Instance.StandingInCamera;
                 if (playing != m_ToggleActive)
                 {
                     m_ToggleActive = playing;
@@ -75,16 +102,31 @@ namespace TiltBrush.Movie
                     Tell($"{marker.Name} at {marker.Seconds:0.00}s");
                     break;
                 }
-                case Action.PlayMovie:
-                    if (MovieDirector.IsActive)
-                    {
-                        MovieDirector.Instance.Stop();
-                    }
-                    else if (!MovieDirector.Instance.Play())
-                    {
-                        Tell("Add shots to the movie first");
-                    }
-                    break;
+                case Action.PlayMovie: MovieVrActions.PlayPause(); break;
+                case Action.StopMovie: MovieVrActions.Stop(); break;
+                case Action.StandInCamera: MovieVrActions.ToggleStandIn(); break;
+                case Action.PreviousShot: MovieVrActions.StepShot(-1); break;
+                case Action.NextShot: MovieVrActions.StepShot(+1); break;
+                case Action.NewShotHere: MovieVrActions.NewShotHere(onSelectedPath: false); break;
+                case Action.NewShotOnPath: MovieVrActions.NewShotHere(onSelectedPath: true); break;
+                case Action.CopyShot: MovieVrActions.CopyShot(); break;
+                case Action.DeleteShot: MovieVrActions.DeleteShot(); break;
+                case Action.AimShotFromView: MovieVrActions.AimShotFromView(); break;
+                case Action.ShotShorter: MovieVrActions.ChangeLength(-1); break;
+                case Action.ShotLonger: MovieVrActions.ChangeLength(+1); break;
+                case Action.CutType: MovieVrActions.CycleCutType(); break;
+                case Action.Follow: MovieVrActions.CycleFollow(); break;
+                case Action.NewSetFromLayer: MovieVrActions.NewSetFromActiveLayer(); break;
+                case Action.NextSet: MovieVrActions.StepSet(); break;
+                case Action.AddLayerToSet: MovieVrActions.AddOrRemoveActiveLayer(add: true); break;
+                case Action.RemoveLayerFromSet: MovieVrActions.AddOrRemoveActiveLayer(add: false); break;
+                case Action.SetInShot: MovieVrActions.ToggleSetInShot(); break;
+                case Action.Take: MovieVrActions.CycleTake(); break;
+                case Action.PreviousMarker: MovieVrActions.StepMarker(-1); break;
+                case Action.NextMarker: MovieVrActions.StepMarker(+1); break;
+                case Action.NextSoundtrack: MovieVrActions.StepSoundtrack(); break;
+                case Action.SoundtrackStartsNow: MovieVrActions.SoundtrackStartsNow(); break;
+                case Action.ShotInfo: MovieVrActions.ShotInfo(); break;
                 case Action.CutHere:
                 {
                     double? length = MovieDirector.IsActive ? MovieDirector.Instance.CutHere() : null;

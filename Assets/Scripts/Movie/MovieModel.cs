@@ -250,6 +250,104 @@ namespace TiltBrush.Movie
             return true;
         }
 
+        // ---- Editing in VR: one press steps through the choices ----
+
+        /// Continue -> jump to `playheadFrame` -> resume sets -> continue.
+        public static void CycleCutType(MovieShot shot, int playheadFrame)
+        {
+            switch (shot.TimeMode)
+            {
+                case CutTimeMode.Continue:
+                    shot.TimeMode = CutTimeMode.JumpToFrame;
+                    shot.JumpToFrame = Math.Max(0, playheadFrame);
+                    break;
+                case CutTimeMode.JumpToFrame:
+                    shot.TimeMode = CutTimeMode.ResumeSets;
+                    break;
+                default:
+                    shot.TimeMode = CutTimeMode.Continue;
+                    break;
+            }
+        }
+
+        /// Not following -> follow `layer` -> follow and look at it -> not following. Pressing
+        /// with a different layer starts following that one.
+        public static void CycleFollow(MovieShot shot, int layer)
+        {
+            if (shot.FollowLayer != layer)
+            {
+                shot.FollowLayer = layer;
+                shot.LookAtFollowed = false;
+            }
+            else if (!shot.LookAtFollowed)
+            {
+                shot.LookAtFollowed = true;
+            }
+            else
+            {
+                shot.FollowLayer = -1;
+                shot.LookAtFollowed = false;
+            }
+        }
+
+        public enum TakeState { AsSet, Hidden, Shown }
+
+        public static TakeState GetTake(MovieShot shot, int layer) =>
+            shot.HideLayers.Contains(layer) ? TakeState.Hidden :
+            shot.ShowLayers.Contains(layer) ? TakeState.Shown : TakeState.AsSet;
+
+        /// As its set has it -> hidden in this shot -> shown in this shot -> as its set has it.
+        public static TakeState CycleTake(MovieShot shot, int layer)
+        {
+            TakeState next = GetTake(shot, layer) switch
+            {
+                TakeState.AsSet => TakeState.Hidden,
+                TakeState.Hidden => TakeState.Shown,
+                _ => TakeState.AsSet,
+            };
+            shot.HideLayers.Remove(layer);
+            shot.ShowLayers.Remove(layer);
+            if (next == TakeState.Hidden) shot.HideLayers.Add(layer);
+            if (next == TakeState.Shown) shot.ShowLayers.Add(layer);
+            return next;
+        }
+
+        /// Adds the set to the shot or takes it out. Returns true if the set is now in the shot.
+        public static bool ToggleSet(MovieShot shot, int setId)
+        {
+            if (shot.Sets.Remove(setId)) return false;
+            shot.Sets.Add(setId);
+            return true;
+        }
+
+        /// The item after (or before) `current` in `items`, wrapping round; the first (or
+        /// last) if `current` is not there. Default for an empty list.
+        public static T Step<T>(IReadOnlyList<T> items, T current, int direction)
+        {
+            if (items == null || items.Count == 0) return default;
+            int i = -1;
+            for (int k = 0; k < items.Count; k++)
+            {
+                if (Equals(items[k], current)) { i = k; break; }
+            }
+            if (i < 0) return direction >= 0 ? items[0] : items[items.Count - 1];
+            int n = items.Count;
+            return items[((i + Math.Sign(direction == 0 ? 1 : direction)) % n + n) % n];
+        }
+
+        /// A new shot right after `afterShotId` (or at the end), showing the same sets.
+        public MovieShot AddShotAfter(int afterShotId, double seconds)
+        {
+            MovieShot after = FindShot(afterShotId);
+            int index = after != null ? Shots.IndexOf(after) + 1 : -1;
+            var shot = AddShot($"Shot {Shots.Count + 1}", seconds, index);
+            if (after != null)
+            {
+                shot.Sets.AddRange(after.Sets);
+            }
+            return shot;
+        }
+
         /// A copy of a shot placed right after it, with a new id: handy for the reverse angle
         /// of a dialogue, or another take of the same moment.
         public MovieShot DuplicateShot(int shotId)

@@ -323,5 +323,64 @@ namespace TiltBrush.Tests
             Assert.IsFalse(saved.Shots[1].LookAtFollowed);
             Assert.AreEqual(-1, saved.Shots[2].FollowLayer);
         }
+
+        [Test]
+        public void VrPressesStepThroughChoices()
+        {
+            var shot = new MovieShot();
+            MovieModel.CycleCutType(shot, playheadFrame: 24);
+            Assert.AreEqual(CutTimeMode.JumpToFrame, shot.TimeMode);
+            Assert.AreEqual(24, shot.JumpToFrame);
+            MovieModel.CycleCutType(shot, 0);
+            Assert.AreEqual(CutTimeMode.ResumeSets, shot.TimeMode);
+            MovieModel.CycleCutType(shot, 0);
+            Assert.AreEqual(CutTimeMode.Continue, shot.TimeMode);
+
+            MovieModel.CycleFollow(shot, 7);
+            Assert.AreEqual(7, shot.FollowLayer); Assert.IsFalse(shot.LookAtFollowed);
+            MovieModel.CycleFollow(shot, 7);
+            Assert.IsTrue(shot.LookAtFollowed);
+            MovieModel.CycleFollow(shot, 9);                 // another layer: follow that one
+            Assert.AreEqual(9, shot.FollowLayer); Assert.IsFalse(shot.LookAtFollowed);
+            MovieModel.CycleFollow(shot, 9); MovieModel.CycleFollow(shot, 9);
+            Assert.AreEqual(-1, shot.FollowLayer);
+
+            Assert.AreEqual(MovieModel.TakeState.Hidden, MovieModel.CycleTake(shot, Cat2));
+            CollectionAssert.AreEqual(new[] { Cat2 }, shot.HideLayers);
+            Assert.AreEqual(MovieModel.TakeState.Shown, MovieModel.CycleTake(shot, Cat2));
+            Assert.AreEqual(0, shot.HideLayers.Count);
+            CollectionAssert.AreEqual(new[] { Cat2 }, shot.ShowLayers);
+            Assert.AreEqual(MovieModel.TakeState.AsSet, MovieModel.CycleTake(shot, Cat2));
+            Assert.AreEqual(0, shot.ShowLayers.Count);
+
+            Assert.IsTrue(MovieModel.ToggleSet(shot, House));
+            Assert.IsFalse(MovieModel.ToggleSet(shot, House));
+            Assert.AreEqual(0, shot.Sets.Count);
+        }
+
+        [Test]
+        public void StepWrapsRound()
+        {
+            var ids = new List<int> { 3, 5, 8 };
+            Assert.AreEqual(5, MovieModel.Step(ids, 3, +1));
+            Assert.AreEqual(3, MovieModel.Step(ids, 8, +1));
+            Assert.AreEqual(8, MovieModel.Step(ids, 3, -1));
+            Assert.AreEqual(3, MovieModel.Step(ids, 42, +1));
+            Assert.AreEqual(8, MovieModel.Step(ids, 42, -1));
+            Assert.AreEqual(0, MovieModel.Step(new List<int>(), 1, 1));
+        }
+
+        [Test]
+        public void NewShotGoesAfterTheCurrentOneWithItsSets()
+        {
+            var m = ErrandMovie();
+            var shot = m.AddShotAfter(m.Shots[3].Id, 2);
+            Assert.AreEqual(4, m.Shots.IndexOf(shot));
+            CollectionAssert.AreEqual(new[] { Car }, shot.Sets);
+            Assert.AreEqual("Shot 8", shot.Name);
+            var last = m.AddShotAfter(999, 1);
+            Assert.AreEqual(m.Shots.Count - 1, m.Shots.IndexOf(last));
+            Assert.AreEqual(0, last.Sets.Count);
+        }
     }
 }
