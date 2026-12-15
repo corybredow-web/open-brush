@@ -1,0 +1,424 @@
+// Copyright 2026 The Open Brush Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// Movie-making and animation video export features by Cory Bredow and Claude.
+
+using System.Collections.Generic;
+using TiltBrush.FrameAnimation;
+using UnityEngine;
+
+namespace TiltBrush.Movie
+{
+    /// Plays the shot list: previews it in the app, renders it to a flat video, or steps it
+    /// for a 360 (ODS) render. Every frame it applies the current shot: which sets are on
+    /// screen, story (animation) time, and the camera.
+    ///
+    /// Layer visibility is changed with the same calls the layer panel uses, so the director
+    /// remembers each layer's own visibility, restores it when the movie stops, and saves
+    /// write the original values while a movie is playing.
+    public class MovieDirector : MonoBehaviour
+    {
+        public enum Mode
+        {
+            Idle,
+            Preview,
+            RenderVideo,
+            Render360,
+        }
+
+        private static MovieDirector s_Instance;
+
+        public static MovieDirector Instance
+        {
+            get
+            {
+                if (s_Instance == null)
+                {
+                    s_Instance = new GameObject("MovieDirector").AddComponent<MovieDirector>();
+                }
+                return s_Instance;
+            }
+        }
+
+        public static bool IsActive => s_Instance != null && s_Instance.m_Mode != Mode.Idle;
+
+        private Mode m_Mode = Mode.Idle;
+        private MovieTimeline m_Timeline;
+        private double m_PreviewStartGameTime;
+        private double m_PreviewFromSeconds;
+        private int m_LastShotIndex = -1;
+        private bool m_RenderStarting;
+        private readonly Dictionary<int, bool> m_OriginalVisibility = new Dictionary<int, bool>();
+
+        public Mode CurrentMode => m_Mode;
+        public double TotalSeconds => m_Timeline?.TotalSeconds ?? 0;
+        public double CurrentSeconds { get; private set; }
+        public MovieMoment CurrentMoment { get; private set; }
+
+        private static AnimationUI_Manager Animation => App.Scene?.animationUI_manager;
+        private static CameraPathCaptureRig Rig => SketchControlsScript.m_Instance?.CameraPathCaptureRig;
+
+        // ------------------------------------------------------------------------------------ //
+        // Starting and stopping
+        // ------------------------------------------------------------------------------------ //
+
+        /// Plays the movie in the app from `fromSeconds`. Returns false if there are no shots
+        /// or something else is recording.
+        public bool Play(double fromSeconds = 0)
+        {
+            if (VideoRecorderUtils.IsCapturing || !Begin(Mode.Preview))
+            {
+                return false;
+            }
+            m_PreviewFromSeconds = System.Math.Max(0, System.Math.Min(fromSeconds, TotalSeconds));
+            m_PreviewStartGameTime = Time.time;
+            ApplyAt(m_PreviewFromSeconds);
+            return true;
+        }
+
+        /// Renders the movie to a flat video file, offline (frame-exact, slower than real
+        /// time), with the capture rig's camera and the user's video settings.
+        public bool RenderVideo()
+        {
+            var rig = Rig;
+            if (rig == null || VideoRecorderUtils.IsCapturing || !Begin(Mode.RenderVideo))
+            {
+                return false;
+            }
+            // The rig camera was just switched on; like CameraPathCaptureRig.RecordPath, give
+            // it a frame before capturing.
+            m_RenderStarting = true;
+            StartCoroutine(StartRenderNextFrame(rig));
+            return true;
+        }
+
+        private System.Collections.IEnumerator StartRenderNextFrame(CameraPathCaptureRig rig)
+        {
+            ApplyAt(0);
+            yield return null;
+            m_RenderStarting = false;
+            if (m_Mode != Mode.RenderVideo)
+            {
+                yield break; // Stopped while starting.
+            }
+            bool started = VideoRecorderUtils.StartVideoCapture(
+                MultiCamTool.GetSaveName(MultiCamStyle.Video),
+                rig.Manager.GetComponent<VideoRecorder>(),
+                usdPathSerializer: null,
+                offlineRender: true);
+            if (!started)
+            {
+                End();
+                yield break;
+            }
+            ApplyAt(0);
+        }
+
+        private void FinishRender()
+        {
+            string path = VideoRecorderUtils.ActiveCaptureFilePath;
+            VideoRecorderUtils.StopVideoCapture(saveCapture: true);
+            OutputWindowScript.ReportFileSaved("Movie rendered!", path,
+                OutputWindowScript.InfoCardSpawnPos.Brush);
+        }
+
+        /// For the 360 renderer (OdsDriver), which steps frames itself. Returns false if the
+        /// sketch has no shots, in which case the ODS render behaves as before.
+        public bool Begin360Render()
+        {
+            return Begin(Mode.Render360);
+        }
+
+        /// Shows the movie at `movieSeconds` for a 360 render: applies sets and story time and
+        /// returns the camera pose (world space) and story time for that frame.
+        public bool Apply360Frame(double movieSeconds, out Vector3 position, out Quaternion rotation,
+                                  out double storySeconds)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            storySeconds = movieSeconds;
+            if (m_Mode != Mode.Render360 || !ApplyAt(movieSeconds, applyRigCamera: false))
+            {
+                return false;
+            }
+            storySeconds = CurrentMoment.StorySeconds;
+            GetCameraPose(CurrentMoment, out position, out rotation, out _);
+            return true;
+        }
+
+        /// Stops preview or rendering and restores layer visibility and animation. A video
+        /// render that is stopped early keeps what was captured so far.
+        public void Stop()
+        {
+            if (m_Mode == Mode.Idle)
+            {
+                return;
+            }
+            if (m_Mode == Mode.RenderVideo && VideoRecorderUtils.IsCapturing)
+            {
+                FinishRender();
+            }
+            End();
+        }
+
+        private bool Begin(Mode mode)
+        {
+            if (m_Mode != Mode.Idle)
+            {
+                Stop();
+            }
+            var model = MovieManager.Instance.Model;
+            var anim = Animation;
+            if (model.Shots.Count == 0 || anim == null)
+            {
+                return false;
+            }
+            m_Timeline = new MovieTimeline(model, Mathf.Max(1, anim.FramesPerSecond));
+            if (m_Timeline.TotalSeconds <= 0)
+            {
+                m_Timeline = null;
+                return false;
+            }
+            m_OriginalVisibility.Clear();
+            if (anim.Timeline != null)
+            {
+                foreach (var track in anim.Timeline)
+                {
+                    m_OriginalVisibility[track.Id] = track.Visible;
+                }
+            }
+            m_LastShotIndex = -1;
+            m_Mode = mode;
+            Rig?.SetMovieControl(mode != Mode.Render360);
+            return true;
+        }
+
+        private void End()
+        {
+            m_Mode = Mode.Idle;
+            m_RenderStarting = false;
+            foreach (var kv in m_OriginalVisibility)
+            {
+                SetLayerVisible(kv.Key, kv.Value);
+            }
+            m_OriginalVisibility.Clear();
+            m_LastShotIndex = -1;
+            m_Timeline = null;
+            Rig?.SetMovieControl(false);
+            if (!VideoRecorderUtils.IsCapturing)
+            {
+                AnimationCaptureClock.End();
+                Animation?.ApplyCaptureTimeNow();
+            }
+        }
+
+        // ------------------------------------------------------------------------------------ //
+        // Per frame
+        // ------------------------------------------------------------------------------------ //
+
+        void Update()
+        {
+            switch (m_Mode)
+            {
+                case Mode.Preview:
+                {
+                    double t = m_PreviewFromSeconds + (Time.time - m_PreviewStartGameTime);
+                    if (t >= TotalSeconds)
+                    {
+                        ApplyAt(TotalSeconds);
+                        End();
+                        return;
+                    }
+                    ApplyAt(t);
+                    break;
+                }
+                case Mode.RenderVideo:
+                {
+                    if (m_RenderStarting)
+                    {
+                        return;
+                    }
+                    if (!VideoRecorderUtils.IsCapturing)
+                    {
+                        // Cancelled from elsewhere (the video button, say).
+                        End();
+                        return;
+                    }
+                    // Game time advances exactly one frame per capture (and holds while
+                    // imported videos decode), so this lands on every frame time in order.
+                    double t = AnimationCaptureClock.CaptureSeconds;
+                    if (t >= TotalSeconds - 1e-6)
+                    {
+                        FinishRender();
+                        End();
+                        return;
+                    }
+                    ApplyAt(t);
+                    break;
+                }
+            }
+        }
+
+        private bool ApplyAt(double movieSeconds, bool applyRigCamera = true)
+        {
+            if (m_Timeline == null)
+            {
+                return false;
+            }
+            MovieMoment moment = m_Timeline.At(movieSeconds);
+            if (!moment.HasShot)
+            {
+                return false;
+            }
+            CurrentSeconds = movieSeconds;
+            CurrentMoment = moment;
+
+            if (moment.ShotIndex != m_LastShotIndex)
+            {
+                // A cut: switch sets and takes.
+                m_LastShotIndex = moment.ShotIndex;
+                ShotLayerVisibility layers = m_Timeline.LayersFor(moment.Shot);
+                foreach (int key in layers.Hidden)
+                {
+                    SetLayerVisible(key, false);
+                }
+                foreach (int key in layers.Shown)
+                {
+                    SetLayerVisible(key, true);
+                }
+            }
+
+            AnimationCaptureClock.SetExplicit(moment.StorySeconds);
+            Animation?.ApplyCaptureTimeNow();
+
+            if (applyRigCamera)
+            {
+                var rig = Rig;
+                if (rig != null)
+                {
+                    GetCameraPose(moment, out Vector3 position, out Quaternion rotation, out float? fov);
+                    rig.SetMovieCameraPose(position, rotation);
+                    if (fov.HasValue)
+                    {
+                        rig.SetFov(fov.Value);
+                    }
+                }
+            }
+            return true;
+        }
+
+        // ------------------------------------------------------------------------------------ //
+        // Camera and layers
+        // ------------------------------------------------------------------------------------ //
+
+        /// World-space camera pose for a moment of a shot. Fixed poses are stored in scene
+        /// space so they move with the scene.
+        public static void GetCameraPose(MovieMoment moment, out Vector3 position,
+                                         out Quaternion rotation, out float? fov)
+        {
+            MovieShot shot = moment.Shot;
+            fov = shot.FixedFov > 0 ? shot.FixedFov : (float?)null;
+            if (shot.Camera == ShotCameraKind.Path)
+            {
+                var widget = MovieManager.Instance.CameraPathForKey(shot.CameraPath);
+                if (widget != null && widget.Path.NumPositionKnots > 1)
+                {
+                    CameraPath path = widget.Path;
+                    float t = AnimationPathTiming.GetPathTBySpeed(path, (float)moment.ShotProgress);
+                    var pathT = new PathT(t);
+                    position = path.GetPosition(pathT);
+                    if (path.RotationKnots.Count > 0)
+                    {
+                        rotation = path.GetRotation(pathT);
+                    }
+                    else
+                    {
+                        // No rotation knots: look where the camera is going.
+                        float ahead = Mathf.Min(t + 0.05f, path.NumPositionKnots - 1);
+                        float behind = Mathf.Max(ahead - 0.1f, 0);
+                        Vector3 direction = path.GetPosition(new PathT(ahead)) -
+                            path.GetPosition(new PathT(behind));
+                        rotation = direction.sqrMagnitude > 1e-10f
+                            ? Quaternion.LookRotation(direction.normalized, App.Scene.Pose.rotation * Vector3.up)
+                            : App.Scene.Pose.rotation;
+                    }
+                    fov = path.GetFov(pathT);
+                    return;
+                }
+            }
+            TrTransform world = App.Scene.Pose * ToTrTransform(shot.FixedPose);
+            position = world.translation;
+            rotation = world.rotation;
+        }
+
+        public static TrTransform ToTrTransform(ShotPose pose)
+        {
+            if (pose == null)
+            {
+                return TrTransform.identity;
+            }
+            var rotation = new Quaternion(pose.RX, pose.RY, pose.RZ, pose.RW);
+            if (rotation.x == 0 && rotation.y == 0 && rotation.z == 0 && rotation.w == 0)
+            {
+                rotation = Quaternion.identity;
+            }
+            return TrTransform.TR(new Vector3(pose.PX, pose.PY, pose.PZ), rotation.normalized);
+        }
+
+        /// Scene-space pose for a world-space camera transform (for "use this view" in shots).
+        public static ShotPose PoseFromWorld(Vector3 position, Quaternion rotation)
+        {
+            TrTransform scene = App.Scene.Pose.inverse * TrTransform.TR(position, rotation);
+            Quaternion r = scene.rotation.normalized;
+            return new ShotPose
+            {
+                PX = scene.translation.x, PY = scene.translation.y, PZ = scene.translation.z,
+                RX = r.x, RY = r.y, RZ = r.z, RW = r.w,
+            };
+        }
+
+        private static void SetLayerVisible(int layerKey, bool visible)
+        {
+            var anim = Animation;
+            int track = MovieManager.Instance.TrackIndexForLayerKey(layerKey);
+            if (anim == null || track < 0 || anim.Timeline[track].Visible == visible)
+            {
+                return;
+            }
+            CanvasScript canvas = anim.GetTimelineCanvas(track, anim.FrameOn);
+            if (canvas == null)
+            {
+                anim.SetTrackVisibility(track, visible);
+            }
+            else if (visible)
+            {
+                App.Scene.ShowLayer(canvas);
+            }
+            else
+            {
+                App.Scene.HideLayer(canvas);
+            }
+        }
+
+        /// The visibility to save for a layer: its own, not the movie's, while a movie plays.
+        public static bool VisibilityForSave(int trackId, bool current)
+        {
+            if (IsActive && s_Instance.m_OriginalVisibility.TryGetValue(trackId, out bool original))
+            {
+                return original;
+            }
+            return current;
+        }
+    }
+}

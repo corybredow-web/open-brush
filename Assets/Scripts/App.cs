@@ -959,6 +959,10 @@ namespace TiltBrush
 
                     InputManager.m_Instance.EnablePoseTracking(false);
 
+                    if (Config.m_RenderMovie)
+                    {
+                        driver.BeginMovieRender();
+                    }
                     driver.BeginRender();
                 }
                 catch (System.Exception ex)

@@ -645,12 +645,21 @@ namespace TiltBrush
         {
             var layers = LayerCanvases.ToArray();
             var meta = new LayerMetadata[layers.Length];
+            List<int> activeTracks = animationUI_manager?.Timeline != null
+                ? animationUI_manager.ActiveTrackIndexes() : null;
             for (var i = 0; i < layers.Length; i++)
             {
                 var layer = layers[i];
+                bool visible = layer.gameObject.activeSelf;
+                if (activeTracks != null && i < activeTracks.Count)
+                {
+                    // While a movie plays it changes layer visibility; save the layer's own.
+                    visible = global::TiltBrush.Movie.MovieDirector.VisibilityForSave(
+                        animationUI_manager.Timeline[activeTracks[i]].Id, visible);
+                }
                 meta[i] = new LayerMetadata
                 {
-                    Visible = layer.gameObject.activeSelf,
+                    Visible = visible,
                     Name = layer.name,
                     Transform = animationUI_manager != null
                         ? animationUI_manager.GetCanvasBasePose(layer) : layer.LocalPose
@@ -673,7 +682,10 @@ namespace TiltBrush
                     .GetTrackSpansSerialized(activeTrackIndexes[i]);
                 meta.Tracks[i] = new AnimationTrackMetadata
                 {
-                    Visible = animationUI_manager.Timeline[activeTrackIndexes[i]].Visible,
+                    // While a movie plays it changes layer visibility; save the layer's own.
+                    Visible = global::TiltBrush.Movie.MovieDirector.VisibilityForSave(
+                        animationUI_manager.Timeline[activeTrackIndexes[i]].Id,
+                        animationUI_manager.Timeline[activeTrackIndexes[i]].Visible),
                     Name = layer.name,
                     Spans = spans
                 };

@@ -100,6 +100,22 @@ namespace TiltBrush
             return m_Widget.GetCompletionAlongPath();
         }
 
+        /// True while a movie (shot list) drives this rig's camera instead of the camera path
+        /// preview widget.
+        public bool MovieControl { get; private set; }
+
+        public void SetMovieControl(bool on)
+        {
+            MovieControl = on;
+            RefreshVisibility();
+        }
+
+        public void SetMovieCameraPose(Vector3 position, Quaternion rotation)
+        {
+            m_Camera.transform.position = position;
+            m_Camera.transform.rotation = rotation;
+        }
+
         public void UpdateCameraTransform(Transform xf)
         {
             m_Camera.transform.position = xf.position;
@@ -213,14 +229,14 @@ namespace TiltBrush
             if (m_Object != null)
             {
                 var currentPath = WidgetManager.m_Instance.GetCurrentCameraPath();
-                m_Object.SetActive(
+                m_Object.SetActive(MovieControl || (
                     currentPath != null &&
                     !currentPath.WidgetScript.Path.belongsToAnimation &&
                     // Current path's layer is visible.
                     currentPath.m_WidgetObject.activeInHierarchy &&
                     // Camera paths in general are visible
                     WidgetManager.m_Instance.CameraPathsVisible
-                );
+                ));
             }
             m_Widget.Show(WidgetManager.m_Instance.CanRecordCurrentCameraPath());
         }

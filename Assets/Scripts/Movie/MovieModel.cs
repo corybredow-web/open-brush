@@ -82,6 +82,8 @@ namespace TiltBrush.Movie
 
         public ShotCameraKind Camera = ShotCameraKind.Fixed;
         public ShotPose FixedPose = new ShotPose();
+        /// Field of view for a fixed camera, in degrees; 0 keeps the camera's current setting.
+        public float FixedFov;
         /// Camera path key, for ShotCameraKind.Path.
         public int CameraPath = -1;
 

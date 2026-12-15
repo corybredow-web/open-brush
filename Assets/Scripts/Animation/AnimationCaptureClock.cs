@@ -33,6 +33,10 @@ namespace TiltBrush.FrameAnimation
 
         public static bool IsActive => s_Active;
 
+        /// Game-time seconds since BeginGameTime, ignoring any explicit animation time.
+        /// For a movie render this is movie time, while Seconds is story time.
+        public static double CaptureSeconds => (double)(Time.time - s_StartGameTime);
+
         /// Seconds of animation time elapsed since the capture started.
         public static double Seconds =>
             s_ExplicitSeconds ?? (double)(Time.time - s_StartGameTime);

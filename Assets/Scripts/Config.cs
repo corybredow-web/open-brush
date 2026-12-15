@@ -215,6 +215,8 @@ namespace TiltBrush
         [NonSerialized] public List<string> m_FilePatternsToExport;
         [NonSerialized] public string m_ExportPath;
         [NonSerialized] public string m_VideoPathToRender;
+        // --renderMovie: with --captureOds, render the sketch's shot list as a 360 video.
+        [NonSerialized] public bool m_RenderMovie;
         // TODO: m22 ripcord; remove for m23
         public bool m_EnableReferenceModelExport;
         // TODO: m22 ripcord; remove for m23
@@ -374,6 +376,10 @@ namespace TiltBrush
                 else if (args[i] == "--captureOds")
                 {
                     m_SdkMode = SdkMode.Ods;
+                }
+                else if (args[i] == "--renderMovie")
+                {
+                    m_RenderMovie = true;
                 }
                 else if (args[i] == "--noQuickLoad")
                 {

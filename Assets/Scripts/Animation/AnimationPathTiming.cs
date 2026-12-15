@@ -50,6 +50,18 @@ namespace TiltBrush.FrameAnimation
             return (float)GetTiming(path, lastKnot).PathTAt(progress);
         }
 
+        /// Path parameter for `progress`, always moving by speed: even speed along the path
+        /// when there are no speed knots. Used for movie cameras.
+        public static float GetPathTBySpeed(CameraPath path, float progress)
+        {
+            int lastKnot = path.NumPositionKnots - 1;
+            if (lastKnot <= 0)
+            {
+                return 0;
+            }
+            return (float)GetTiming(path, lastKnot).PathTAt(Mathf.Clamp01(progress));
+        }
+
         private static PathSpeedTiming GetTiming(CameraPath path, int lastKnot)
         {
             if (s_CacheFrame != Time.frameCount)

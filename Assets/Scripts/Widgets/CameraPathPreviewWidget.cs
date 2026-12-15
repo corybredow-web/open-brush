@@ -76,9 +76,13 @@ namespace TiltBrush
                 {
                     transform.rotation = m_CurrentPathWidget.Path.GetRotation(t);
                 }
-                float fov = m_CurrentPathWidget.Path.GetFov(t);
-                SketchControlsScript.m_Instance.CameraPathCaptureRig.SetFov(fov);
-                SketchControlsScript.m_Instance.CameraPathCaptureRig.UpdateCameraTransform(transform);
+                // A playing movie drives the rig camera itself.
+                if (!SketchControlsScript.m_Instance.CameraPathCaptureRig.MovieControl)
+                {
+                    float fov = m_CurrentPathWidget.Path.GetFov(t);
+                    SketchControlsScript.m_Instance.CameraPathCaptureRig.SetFov(fov);
+                    SketchControlsScript.m_Instance.CameraPathCaptureRig.UpdateCameraTransform(transform);
+                }
             }
         }
 

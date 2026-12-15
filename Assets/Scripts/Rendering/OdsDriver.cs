@@ -53,6 +53,25 @@ namespace TiltBrush
             get { return m_odsCamera; }
         }
 
+        // Rendering the sketch's shot list (--renderMovie) instead of a scene or camera path.
+        private bool m_RenderingMovie;
+
+        /// Renders the sketch's shot list: its length sets the number of frames and each
+        /// frame's camera comes from the current shot. Does nothing if there are no shots.
+        public void BeginMovieRender()
+        {
+            m_RenderingMovie = Movie.MovieDirector.Instance.Begin360Render();
+            if (m_RenderingMovie)
+            {
+                FramesToCapture = Mathf.CeilToInt(
+                    (float)(Movie.MovieDirector.Instance.TotalSeconds * m_fps - 1e-6));
+            }
+            else
+            {
+                Debug.LogWarning("--renderMovie: this sketch has no shots; rendering as usual.");
+            }
+        }
+
         public int FramesToCapture
         {
             get { return m_framesToCapture; }
@@ -259,7 +278,11 @@ namespace TiltBrush
 
             Time.timeScale = 0.0f;
 
-            if (!HaveCameraPath)
+            if (m_RenderingMovie)
+            {
+                // Camera, sets and story time come from the shot list (applied below).
+            }
+            else if (!HaveCameraPath)
             {
                 float progress = m_odsCamera.FrameCount / (float)m_framesToCapture;
                 App.Scene.Pose = GetScenePose(progress);
@@ -305,9 +328,17 @@ namespace TiltBrush
             // Step animated layers and imported videos to this frame's time so the 360 video
             // shows them moving, frame-accurately.
             double frameSeconds = m_odsCamera.FrameCount / (double)m_fps;
-            FrameAnimation.AnimationCaptureClock.SetExplicit(frameSeconds);
+            double storySeconds = frameSeconds;
+            if (m_RenderingMovie &&
+                Movie.MovieDirector.Instance.Apply360Frame(frameSeconds, out Vector3 camPosition,
+                    out Quaternion camRotation, out storySeconds))
+            {
+                transform.position = camPosition;
+                transform.rotation = camRotation;
+            }
+            FrameAnimation.AnimationCaptureClock.SetExplicit(storySeconds);
             App.Scene.animationUI_manager?.ApplyCaptureTimeNow();
-            if (!CaptureVideoSync.ReadyForExplicitFrame(frameSeconds))
+            if (!CaptureVideoSync.ReadyForExplicitFrame(storySeconds))
             {
                 // A video frame is still decoding: try this frame again after the next tick.
                 m_frameTick = true;

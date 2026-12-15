@@ -38,6 +38,8 @@ namespace TiltBrush
         static private VideoRecorder m_ActiveVideoRecording;
         static private StillFrameSequenceExporter m_ActiveStillFrameExporter;
         static private bool m_UsingStillFrameFallback = false;
+        // An offline render with no recorded USD camera path (a movie render).
+        static private bool m_OfflineWithoutPath = false;
 
         static public VideoRecorder ActiveVideoRecording
         {
@@ -164,14 +166,18 @@ namespace TiltBrush
                     m_ActiveStillFrameExporter.CaptureFrame(currentTime);
                 }
             }
-            else if (m_UsdPathSerializer != null && m_UsingStillFrameFallback &&
-                m_ActiveStillFrameExporter != null)
+            else if (m_UsingStillFrameFallback && m_ActiveStillFrameExporter != null &&
+                (m_UsdPathSerializer != null || m_OfflineWithoutPath))
             {
-                // Offline render: the camera has been moved along the path for this frame.
-                // Skip (holding game time) until imported videos have decoded this frame.
+                // Offline render: the camera has been moved along the path (or by the movie
+                // director) for this frame. Skip (holding game time) until imported videos
+                // have decoded this frame.
                 if (CaptureVideoSync.ShouldCaptureThisFrame())
                 {
-                    m_ActiveStillFrameExporter.CaptureFrame((float)m_UsdPathSerializer.Time);
+                    float time = m_UsdPathSerializer != null
+                        ? (float)m_UsdPathSerializer.Time
+                        : (float)FrameAnimation.AnimationCaptureClock.CaptureSeconds;
+                    m_ActiveStillFrameExporter.CaptureFrame(time);
                 }
             }
         }
@@ -266,6 +272,7 @@ namespace TiltBrush
 
             // Read from the Usd serializer if we're recording offline.  Write to it otherwise.
             m_UsdPathSerializer = usdPathSerializer;
+            m_OfflineWithoutPath = offlineRender && usdPathSerializer == null;
             if (!offlineRender)
             {
                 m_UsdPath = SaveLoadScript.m_Instance.SceneFile.Valid ?
@@ -282,11 +289,12 @@ namespace TiltBrush
             {
                 recorder.SetCaptureFramerate(Mathf.RoundToInt(App.UserConfig.Video.OfflineFPS));
                 m_UsdPath = null;
-                if (m_UsdPathSerializer.Load(App.Config.m_VideoPathToRender))
+                // Movie renders drive the camera themselves and pass no serializer.
+                if (m_UsdPathSerializer != null && m_UsdPathSerializer.Load(App.Config.m_VideoPathToRender))
                 {
                     m_UsdPathSerializer.StartPlayback();
                 }
-                else
+                else if (m_UsdPathSerializer != null)
                 {
                     UnityEngine.Object.Destroy(m_UsdPathSerializer);
                     m_UsdPathSerializer = null;
@@ -343,6 +351,7 @@ namespace TiltBrush
 
             // Handle USD path serialization: play back the path for offline renders, record it otherwise.
             m_UsdPathSerializer = usdPathSerializer;
+            m_OfflineWithoutPath = offlineRender && usdPathSerializer == null;
             if (offlineRender)
             {
                 recorder.SetCaptureFramerate(Mathf.RoundToInt(fps));
@@ -435,6 +444,7 @@ namespace TiltBrush
 
             m_UsdPathSerializer = null;
             m_RecordingStopwatch = null;
+            m_OfflineWithoutPath = false;
 
             FrameAnimation.AnimationCaptureClock.End();
             CaptureVideoSync.End();
