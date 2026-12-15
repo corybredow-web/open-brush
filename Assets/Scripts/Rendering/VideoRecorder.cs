@@ -786,7 +786,13 @@ namespace TiltBrush
             // rate will result in audio being unable to catch up with the video signal, unless a variable
             // framerate is introduced in the audio processing logic.
             bool ret = RealTimeFrameCount != m_lastVideoFrame;
-            return ret || m_forcedCaptureFramerate;
+            if (m_forcedCaptureFramerate)
+            {
+                // Offline render: skip (and hold game time) until imported videos have decoded
+                // the frame for this moment.
+                return CaptureVideoSync.ShouldCaptureThisFrame();
+            }
+            return ret;
         }
 
         public void ProcessAudio(float left, float right)

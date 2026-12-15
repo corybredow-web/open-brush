@@ -221,6 +221,7 @@ namespace TiltBrush
 
                 }
                 FrameAnimation.AnimationCaptureClock.End();
+                CaptureVideoSync.End();
                 gameObject.SetActive(false);
                 return;
             }
@@ -301,9 +302,19 @@ namespace TiltBrush
             viewerXform.rotation = transform.rotation;
             viewerXform.localScale = transform.localScale;
 
-            // Step animated layers to this frame's time so the 360 video shows them moving.
-            FrameAnimation.AnimationCaptureClock.SetExplicit(m_odsCamera.FrameCount / (double)m_fps);
+            // Step animated layers and imported videos to this frame's time so the 360 video
+            // shows them moving, frame-accurately.
+            double frameSeconds = m_odsCamera.FrameCount / (double)m_fps;
+            FrameAnimation.AnimationCaptureClock.SetExplicit(frameSeconds);
             App.Scene.animationUI_manager?.ApplyCaptureTimeNow();
+            if (!CaptureVideoSync.ReadyForExplicitFrame(frameSeconds))
+            {
+                // A video frame is still decoding: try this frame again after the next tick.
+                m_frameTick = true;
+                m_frameTimer.Reset();
+                m_frameTimer.Start();
+                return;
+            }
 
             m_renderTimer.Reset();
             m_renderTimer.Start();

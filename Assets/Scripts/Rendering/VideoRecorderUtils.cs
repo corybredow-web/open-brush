@@ -168,7 +168,11 @@ namespace TiltBrush
                 m_ActiveStillFrameExporter != null)
             {
                 // Offline render: the camera has been moved along the path for this frame.
-                m_ActiveStillFrameExporter.CaptureFrame((float)m_UsdPathSerializer.Time);
+                // Skip (holding game time) until imported videos have decoded this frame.
+                if (CaptureVideoSync.ShouldCaptureThisFrame())
+                {
+                    m_ActiveStillFrameExporter.CaptureFrame((float)m_UsdPathSerializer.Time);
+                }
             }
         }
 
@@ -203,6 +207,10 @@ namespace TiltBrush
                 {
                     // Play animated layers from frame 0, in step with the captured frames.
                     FrameAnimation.AnimationCaptureClock.BeginGameTime();
+                    if (offlineRender)
+                    {
+                        CaptureVideoSync.Begin();
+                    }
                 }
                 return started;
             }
@@ -287,6 +295,10 @@ namespace TiltBrush
 
             // Play animated layers from frame 0, in step with the captured frames.
             FrameAnimation.AnimationCaptureClock.BeginGameTime();
+            if (offlineRender)
+            {
+                CaptureVideoSync.Begin();
+            }
             return true;
         }
 
@@ -425,6 +437,7 @@ namespace TiltBrush
             m_RecordingStopwatch = null;
 
             FrameAnimation.AnimationCaptureClock.End();
+            CaptureVideoSync.End();
             App.Switchboard.TriggerVideoRecordingStopped();
         }
 

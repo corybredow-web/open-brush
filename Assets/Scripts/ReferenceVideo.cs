@@ -264,6 +264,8 @@ namespace TiltBrush
             m_Controllers.Remove(controller);
             if (!HasInstances && m_VideoPlayer != null)
             {
+                EndCaptureStepping(resumePlayback: false);
+                s_LivePlayers.Remove(this);
                 m_VideoPlayer.Stop();
                 UnityEngine.Object.Destroy(m_VideoPlayer.gameObject);
                 m_VideoPlayer = null;
@@ -278,6 +280,7 @@ namespace TiltBrush
             try
             {
                 m_VideoPlayer = gobj.AddComponent<VideoPlayer>();
+                s_LivePlayers.Add(this);
                 m_VideoPlayer.playOnAwake = false;
                 if (NetworkVideo)
                 {
@@ -411,6 +414,138 @@ namespace TiltBrush
         public override string ToString()
         {
             return $"{HumanName}: {Width}x{Height} {Aspect}";
+        }
+
+        // ---------------------------------------------------------------------------------------- //
+        // Frame-accurate stepping for offline and 360 video capture
+        // ---------------------------------------------------------------------------------------- //
+        // A VideoPlayer normally runs on its own real-time clock and skips frames to keep up. An
+        // offline render runs slower than real time, so the video would freeze and then jump ahead.
+        // While stepping, the player is paused and moved to exactly the frame for each capture
+        // time, and CaptureVideoSync holds the recorder until that frame has been decoded.
+
+        private static readonly HashSet<ReferenceVideo> s_LivePlayers = new HashSet<ReferenceVideo>();
+
+        /// Every ReferenceVideo that currently owns a VideoPlayer.
+        internal static IReadOnlyCollection<ReferenceVideo> LivePlayers => s_LivePlayers;
+
+        private bool m_CaptureConsidered;
+        private bool m_CaptureStepping;
+        private bool m_SkipOnDropBeforeCapture;
+        private bool m_FrameReadyEventsBeforeCapture;
+        private VideoTimeUpdateMode m_TimeUpdateModeBeforeCapture;
+        private long m_RequestedCaptureFrame = -1;
+        private long m_DecodedCaptureFrame = -1;
+        private bool m_SeekCompleted;
+        private int m_PollsSinceSeekCompleted;
+
+        /// Starts stepping this video if it is playing. Videos that are paused when capture
+        /// starts keep showing their current frame. Safe to call repeatedly: each video is
+        /// only considered once per capture, as soon as it is prepared.
+        internal void BeginCaptureStepping()
+        {
+            if (m_CaptureConsidered || m_VideoPlayer == null || !m_VideoPlayer.isPrepared)
+            {
+                return;
+            }
+            m_CaptureConsidered = true;
+            if (!m_VideoPlayer.isPlaying)
+            {
+                return;
+            }
+            m_CaptureStepping = true;
+            m_SkipOnDropBeforeCapture = m_VideoPlayer.skipOnDrop;
+            if (m_VideoPlayer.canSetSkipOnDrop)
+            {
+                m_VideoPlayer.skipOnDrop = false;
+            }
+            // The recorder holds game time (timeScale 0) while frames decode; keep the player's
+            // own clock independent of that so decoding never waits on game time.
+            m_TimeUpdateModeBeforeCapture = m_VideoPlayer.timeUpdateMode;
+            if (m_VideoPlayer.canSetTimeUpdateMode)
+            {
+                m_VideoPlayer.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
+            }
+            m_FrameReadyEventsBeforeCapture = m_VideoPlayer.sendFrameReadyEvents;
+            m_VideoPlayer.sendFrameReadyEvents = true;
+            m_VideoPlayer.frameReady += OnCaptureFrameReady;
+            m_VideoPlayer.seekCompleted += OnCaptureSeekCompleted;
+            m_VideoPlayer.Pause();
+            m_RequestedCaptureFrame = -1;
+            m_DecodedCaptureFrame = -1;
+            m_SeekCompleted = false;
+        }
+
+        /// Moves the video to the frame for `seconds` after capture start. Returns true once
+        /// that frame has been decoded and can be rendered. Videos that are not being stepped
+        /// are always ready.
+        internal bool StepToCaptureTime(double seconds)
+        {
+            if (!m_CaptureStepping || m_VideoPlayer == null)
+            {
+                return true;
+            }
+            long target = CaptureVideoTiming.FrameAt(
+                seconds, m_VideoPlayer.frameRate, (long)m_VideoPlayer.frameCount,
+                m_VideoPlayer.isLooping);
+            if (m_DecodedCaptureFrame == target)
+            {
+                return true;
+            }
+            if (m_RequestedCaptureFrame != target)
+            {
+                m_RequestedCaptureFrame = target;
+                m_SeekCompleted = false;
+                m_PollsSinceSeekCompleted = 0;
+                m_VideoPlayer.frame = target;
+                return false;
+            }
+            // Seeking to the frame already on screen may not raise frameReady. Once the seek
+            // has completed and the player reports the target frame, accept it on the next poll,
+            // by which time the texture has been updated.
+            if (m_SeekCompleted && m_VideoPlayer.frame == target && ++m_PollsSinceSeekCompleted > 1)
+            {
+                m_DecodedCaptureFrame = target;
+                return true;
+            }
+            return false;
+        }
+
+        /// Stops stepping and restores normal playback settings.
+        internal void EndCaptureStepping(bool resumePlayback)
+        {
+            bool wasStepping = m_CaptureStepping;
+            m_CaptureConsidered = false;
+            m_CaptureStepping = false;
+            if (!wasStepping || m_VideoPlayer == null)
+            {
+                return;
+            }
+            m_VideoPlayer.frameReady -= OnCaptureFrameReady;
+            m_VideoPlayer.seekCompleted -= OnCaptureSeekCompleted;
+            m_VideoPlayer.sendFrameReadyEvents = m_FrameReadyEventsBeforeCapture;
+            if (m_VideoPlayer.canSetTimeUpdateMode)
+            {
+                m_VideoPlayer.timeUpdateMode = m_TimeUpdateModeBeforeCapture;
+            }
+            if (m_VideoPlayer.canSetSkipOnDrop)
+            {
+                m_VideoPlayer.skipOnDrop = m_SkipOnDropBeforeCapture;
+            }
+            if (resumePlayback)
+            {
+                m_VideoPlayer.Play();
+            }
+        }
+
+        private void OnCaptureFrameReady(VideoPlayer source, long frameIdx)
+        {
+            m_DecodedCaptureFrame = frameIdx;
+        }
+
+        private void OnCaptureSeekCompleted(VideoPlayer source)
+        {
+            m_SeekCompleted = true;
         }
     }
 } // namespace TiltBrush
